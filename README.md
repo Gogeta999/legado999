@@ -6,13 +6,19 @@
 </a>
 
 <div align="center">
-<img width="125" height="125" src="https://github.com/huajideshutiao/legado/raw/master/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="legado"/>  
+<img width="125" height="125" src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="legado999"/>  
   
-Legado / 开源阅读
+Legado999 / 开源阅读（个人修改版）
 <br>
-Legado 是一款基于 Kotlin Multiplatform 构建的自由开源阅读应用，支持 Android、桌面端（Windows / macOS /
+基于 Kotlin Multiplatform 构建的自由开源阅读应用，支持 Android、桌面端（Windows / macOS /
 Linux）、iOS 和鸿蒙。
 </div>
+
+> **来源与声明**
+>
+> 本仓库为个人自用修改版，代码基于第三方 Kotlin Multiplatform 分支 [huajideshutiao/legado](https://github.com/huajideshutiao/legado) 进行二次调整与定制；项目的最原始来源与核心设计归功于原版开源项目 [gedoor/legado](https://github.com/gedoor/legado)（阅读 3.0）。所有上游原作者与贡献者的工作均在此致谢。
+>
+> **个人定制项**：独立包名（`legado999.reader`）、自定义默认图标、搜索连续失败自动禁用加分组（带断网保护）与登录提示、语言切换修复等。
 
 [![](https://img.shields.io/badge/-Contents:-696969.svg)](#contents) [![](https://img.shields.io/badge/-Platform-F5F5F5.svg)](#Platform-支持平台-) [![](https://img.shields.io/badge/-Function-F5F5F5.svg)](#Function-主要功能-) [![](https://img.shields.io/badge/-Download-F5F5F5.svg)](#Download-下载-) [![](https://img.shields.io/badge/-Community-F5F5F5.svg)](#Community-交流社区-) [![](https://img.shields.io/badge/-API-F5F5F5.svg)](#API-) [![](https://img.shields.io/badge/-Other-F5F5F5.svg)](#Other-其他-) [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-感谢-) [![](https://img.shields.io/badge/-Interface-F5F5F5.svg)](#Interface-界面-)
 
@@ -58,12 +64,12 @@ Legado 已基于 Kotlin Multiplatform (KMP) 重构，同一套代码覆盖以下
 
 #### Android / 桌面端（Windows / macOS / Linux）
 
-* [发行版（Releases）](https://github.com/huajideshutiao/legado/releases/latest)
+* [发行版（Releases）](https://github.com/Gogeta999/legado999/releases)
 
-#### iOS / 鸿蒙（HarmonyOS）
+#### 上游原仓库
 
-* 未签名 IPA 与未签名 HAP - [多平台测试版](https://github.com/huajideshutiao/legado/releases/tag/multiplatform-test)（iOS 可用
-  SideStore / AltStore 自签侧载）
+* KMP 上游分支：[huajideshutiao/legado](https://github.com/huajideshutiao/legado)
+* 最原始项目：[gedoor/legado](https://github.com/gedoor/legado)
 
 <a href="#readme">
     <img src="https://img.shields.io/badge/-返回顶部-orange.svg" alt="#" align="right">
@@ -106,6 +112,8 @@ https://gedoor.github.io/Disclaimer
 </a>
 
 # Grateful-感谢 [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-感谢-)
+> * [gedoor/legado](https://github.com/gedoor/legado) - 最原始的开源阅读（Legado 3.0）项目
+> * [huajideshutiao/legado](https://github.com/huajideshutiao/legado) - 本仓库所基于的 Kotlin Multiplatform 分支
 > * org.jsoup:jsoup - HTML解析器
 > * com.fleeksoft.ksoup:ksoup - KMP版HTML解析器（用于XPath）
 > * jershell/rjpath - KMP JSONPath实现（替代jayway）

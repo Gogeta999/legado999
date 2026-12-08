@@ -5,13 +5,19 @@
 <img width="24" height="24" src="https://resources.jetbrains.com/storage/products/company/brand/logos/jb_beam.svg?_gl=1*135yekd*_ga*OTY4Mjg4NDYzLjE2Mzk0NTE3MzQ.*_ga_9J976DJZ68*MTY2OTE2MzM5Ny4xMy4wLjE2NjkxNjMzOTcuNjAuMC4w&_ga=2.257292110.451256242.1669085120-968288463.1639451734" alt="idea"/>
 </a>
 <div align="center">
-<img width="125" height="125" src="https://github.com/huajideshutiao/legado/raw/master/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="legado"/>
+<img width="125" height="125" src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="legado999"/>
   
-Legado / 开源阅读
+Legado999 / Open-Source Reader (Personal Fork)
 <br>
-Legado is a free and open source novel reader built with Kotlin Multiplatform, running on Android,
+A free and open-source reader built with Kotlin Multiplatform, running on Android,
 Desktop (Windows / macOS / Linux), iOS and HarmonyOS.
 </div>
+
+> **Attribution & Notice**
+>
+> This repository is a personal customized build based on the third-party Kotlin Multiplatform fork [huajideshutiao/legado](https://github.com/huajideshutiao/legado), which originally derives from the upstream open-source project [gedoor/legado](https://github.com/gedoor/legado) (Legado 3.0). Full credit belongs to the original authors and upstream contributors.
+>
+> **Personal customizations**: standalone package ID (`legado999.reader`), custom default app icon, auto-disable & grouping for repeatedly failing search sources (with offline protection) plus login prompts, and locale switching fixes.
 
 [![](https://img.shields.io/badge/-Contents:-696969.svg)](#contents) [![](https://img.shields.io/badge/-Platform-F5F5F5.svg)](#Platform-) [![](https://img.shields.io/badge/-Function-F5F5F5.svg)](#Function-) [![](https://img.shields.io/badge/-Download-F5F5F5.svg)](#Download-) [![](https://img.shields.io/badge/-Community-F5F5F5.svg)](#Community-) [![](https://img.shields.io/badge/-API-F5F5F5.svg)](#API-) [![](https://img.shields.io/badge/-Other-F5F5F5.svg)](#Other-) [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-) [![](https://img.shields.io/badge/-Interface-F5F5F5.svg)](#Interface-)
 
@@ -62,12 +68,12 @@ platforms:
 
 #### Android / Desktop (Windows / macOS / Linux)
 
-* [Releases](https://github.com/huajideshutiao/legado/releases/latest)
+* [Releases](https://github.com/Gogeta999/legado999/releases)
 
-#### iOS / HarmonyOS
+#### Upstream Projects
 
-* Unsigned iOS IPA and HarmonyOS HAP - [multiplatform-test release](https://github.com/huajideshutiao/legado/releases/tag/multiplatform-test) (
-  sideload the IPA with SideStore / AltStore)
+* KMP fork: [huajideshutiao/legado](https://github.com/huajideshutiao/legado)
+* Original project: [gedoor/legado](https://github.com/gedoor/legado)
 
 <a href="#readme">
     <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
@@ -115,6 +121,8 @@ https://gedoor.github.io/Disclaimer
 
 # Grateful [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-)
 
+> * [gedoor/legado](https://github.com/gedoor/legado) - Original Legado 3.0 open-source project
+> * [huajideshutiao/legado](https://github.com/huajideshutiao/legado) - Kotlin Multiplatform fork that this repo is based on
 > * org.jsoup:jsoup - HTML Parser
 > * com.fleeksoft.ksoup:ksoup - KMP HTML Parser (for XPath)
 > * jershell/rjpath - KMP JSONPath implementation (replacing jayway)
