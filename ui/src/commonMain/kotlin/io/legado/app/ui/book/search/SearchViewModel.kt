@@ -994,19 +994,18 @@ class SearchViewModel {
 
     /** 结算指定轮次尚未结算的失败记录 (同一批失败只会结算一次)。 */
     private fun settleRoundHealth(round: SearchRequest, roundCompleted: Boolean) {
-        val failures: List<RecordedSourceFailure>
-        val succeededCount: Int
-        val totalSources: Int
-        synchronized(resultLock) {
+        val (failures, succeededCount, totalSources) = synchronized(resultLock) {
             val health = roundHealthState
             if (health == null || health.round !== round || health.pendingFailures.isEmpty()) {
-                return
+                null
+            } else {
+                val pending = health.pendingFailures.values.toList()
+                health.pendingFailures.clear()
+                val succeeded = health.succeededUrls.size
+                val total = maxOf(_searchSources.value.size, succeeded + pending.size)
+                Triple(pending, succeeded, total)
             }
-            failures = health.pendingFailures.values.toList()
-            health.pendingFailures.clear()
-            succeededCount = health.succeededUrls.size
-            totalSources = maxOf(_searchSources.value.size, succeededCount + failures.size)
-        }
+        } ?: return
 
         val autoDisableEnabled = runCatching {
             PreferenceProviders.get().getBoolean(PreferKey.autoDisableSearchFailedSource, true)
