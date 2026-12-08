@@ -98,7 +98,7 @@ fleeksoft-io = "0.0.8"
 # RFC 3986 URI 解析/规范化 (无 ohosArm64 变体, 鸿蒙经 :modules:uri-reference-ohos 源码重编)
 uri-reference = "1.0"
 kxml2 = "2.3.0"
-jsvg = "2.1.0"
+jsvg = "2.2.0"
 androidsvg = "1.4"
 
 # ===== 压缩 / 文档格式 =====
