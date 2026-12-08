@@ -17,7 +17,7 @@
 
 name: iosApp
 options:
-  bundleIdPrefix: shutiao.reader
+  bundleIdPrefix: legado999.reader
   deploymentTarget:
     iOS: "14.0"
   developmentLanguage: zh-Hans
@@ -108,7 +108,7 @@ targets:
         # BGTaskScheduler 任务标识, 必须与 shared IosBackgroundTasks.kt 的
         # CACHE_BOOK_TASK_ID 编译期常量逐字一致 (对不上 register 直接崩), 故写死不用变量
         BGTaskSchedulerPermittedIdentifiers:
-          - shutiao.reader.cachebook
+          - legado999.reader.cachebook
         # 沙盒 Documents 在"文件"App 与 Finder 可见 (导出/另存为落地点)
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -305,13 +305,13 @@ targets:
         # iosApp.entitlements / ShareExtension.entitlements / ShareViewController.swift 的
         # legadoAppGroupId / Kotlin IosShareInbox.APP_GROUP_ID 逐字一致
         CODE_SIGN_ENTITLEMENTS: iosApp.entitlements
-      # 包名与安卓端对齐 (applicationId 基包 shutiao.reader):
-      # Debug 构建 → shutiao.reader.debug, Release 构建 → shutiao.reader.release
+      # 包名与安卓端对齐 (applicationId 基包 legado999.reader):
+      # Debug 构建 → legado999.reader.debug, Release 构建 → legado999.reader.release
       configs:
         debug:
-          PRODUCT_BUNDLE_IDENTIFIER: shutiao.reader.debug
+          PRODUCT_BUNDLE_IDENTIFIER: legado999.reader.debug
         release:
-          PRODUCT_BUNDLE_IDENTIFIER: shutiao.reader.release
+          PRODUCT_BUNDLE_IDENTIFIER: legado999.reader.release
     # Share Extension 随主 App 一起打进 Payload/*.app/PlugIns/ (embed 走 Xcode 的
     # "Embed App Extensions" 复制阶段)。Apple 只给 Today / iMessage 两类扩展点开
     # NSExtensionContext.open 这条路, 因此**保证送达**的通道只能走 App Group 容器;
@@ -358,7 +358,7 @@ targets:
   #      dependencies) —— 扩展随 App 打进 Payload/*.app/PlugIns/。
   #
   #   2. 两个 target 声明同一个 App Group (com.apple.security.application-groups,
-  #      值 group.shutiao.reader), 经 CODE_SIGN_ENTITLEMENTS 指向
+  #      值 group.legado999.reader), 经 CODE_SIGN_ENTITLEMENTS 指向
   #      iosApp/iosApp.entitlements 与 iosApp/ShareExtension/ShareExtension.entitlements。
   #      这是**硬前提**: 分享扩展**不能拉起宿主 App** (扩展进程里没有通往宿主的 openURL
   #      通道, Apple 限制), 业界唯一交付通道是把文件写进 App Group 共享容器、
@@ -437,7 +437,7 @@ targets:
         # binary's bundle identifier is not prefixed with the parent app's bundle identifier"),
         # 而主 App 的 id 按 Debug/Release 分叉, 故本 target 也按 config 分叉;
         # base 值保留不带 config 后缀的形态 (两个 config 都会覆盖它)。
-        PRODUCT_BUNDLE_IDENTIFIER: shutiao.reader.ShareExtension
+        PRODUCT_BUNDLE_IDENTIFIER: legado999.reader.ShareExtension
         # App Group: 扩展侧声明 (与主 App 同一组; 值与上面几个位置逐字一致)
         CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
         SWIFT_VERSION: "5.9"
@@ -445,6 +445,6 @@ targets:
         ENABLE_BITCODE: NO
       configs:
         debug:
-          PRODUCT_BUNDLE_IDENTIFIER: shutiao.reader.debug.ShareExtension
+          PRODUCT_BUNDLE_IDENTIFIER: legado999.reader.debug.ShareExtension
         release:
-          PRODUCT_BUNDLE_IDENTIFIER: shutiao.reader.release.ShareExtension
+          PRODUCT_BUNDLE_IDENTIFIER: legado999.reader.release.ShareExtension

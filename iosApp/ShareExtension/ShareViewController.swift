@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// ⚠️ 必须与 `iosApp/iosApp.entitlements` / `ShareExtension/ShareExtension.entitlements`
 /// 的 `com.apple.security.application-groups` 值、以及 Kotlin 侧
 /// `ui/src/iosMain/.../IosShareInbox.kt` 的 `APP_GROUP_ID` 逐字一致 (改一处要四处同改)。
-private let legadoAppGroupId = "group.shutiao.reader"
+private let legadoAppGroupId = "group.legado999.reader"
 
 /// 容器内的收件目录名 —— Kotlin 侧 `IosShareInbox` 扫的就是它 (两边同一字面量)。
 private let legadoInboxDirName = "ShareInbox"

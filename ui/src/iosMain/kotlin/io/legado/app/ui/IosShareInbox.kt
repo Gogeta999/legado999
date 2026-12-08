@@ -86,7 +86,7 @@ object IosShareInbox {
      * 的 `com.apple.security.application-groups` 值、以及 Swift 侧 `legadoAppGroupId`
      * 逐字一致 (改一处要四处同改)。
      */
-    const val APP_GROUP_ID = "group.shutiao.reader"
+    const val APP_GROUP_ID = "group.legado999.reader"
 
     /** 容器内的收件目录名 (与 Swift 侧 `legadoInboxDirName` 同一字面量)。 */
     private const val INBOX_DIR_NAME = "ShareInbox"

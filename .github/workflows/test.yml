@@ -84,21 +84,40 @@ jobs:
             gradle-buildcache-${{ runner.os }}-
 
       - name: Release Apk Sign
-        # 测试发布与 release.yml 正式发布统一使用同一正式签名密钥 (RELEASE_KEY_STORE secret 注入,
-        # 注入方式与 release.yml 逐字同源), beta 包与正式包可直接互相覆盖安装。
+        # 测试发布优先使用与 release.yml 同源的正式签名密钥 (RELEASE_KEY_STORE secret 注入),
+        # 使 beta 包与正式包可直接互相覆盖安装；未配置（或配置不完整）时跳过注入，
+        # 由 app/build.gradle.kts 自动回退到 Gradle 内置 debug 签名，避免写出空 key.jks 导致签名失败。
         env:
           RS_FILE: ${{ secrets.RELEASE_KEY_STORE }}
           RS_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RS_KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RS_STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD }}
         run: |
+          if [ -z "$RS_FILE" ] && [ -z "$RS_ALIAS" ] && [ -z "$RS_KEY_PASS" ] && [ -z "$RS_STORE_PASS" ]; then
+            echo "::notice::未配置正式签名 Secrets，回退到 Gradle 内置 debug 签名"
+            exit 0
+          fi
+          if [ -z "$RS_FILE" ] || [ -z "$RS_ALIAS" ] || [ -z "$RS_KEY_PASS" ] || [ -z "$RS_STORE_PASS" ]; then
+            missing=""
+            [ -z "$RS_FILE" ] && missing="$missing RELEASE_KEY_STORE"
+            [ -z "$RS_ALIAS" ] && missing="$missing RELEASE_KEY_ALIAS"
+            [ -z "$RS_KEY_PASS" ] && missing="$missing RELEASE_KEY_PASSWORD"
+            [ -z "$RS_STORE_PASS" ] && missing="$missing RELEASE_STORE_PASSWORD"
+            echo "::warning::正式签名 Secrets 配置不完整（缺少:${missing}），回退到 Gradle 内置 debug 签名"
+            exit 0
+          fi
           echo "给apk增加签名"
+          echo "$RS_FILE" | python3 -c "import sys,base64; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read().strip()))" > "$GITHUB_WORKSPACE/app/key.jks"
+          if [ ! -s "$GITHUB_WORKSPACE/app/key.jks" ]; then
+            rm -f "$GITHUB_WORKSPACE/app/key.jks"
+            echo "::warning::RELEASE_KEY_STORE 解码结果为空，回退到 Gradle 内置 debug 签名"
+            exit 0
+          fi
           echo -e "\n" >> gradle.properties
           echo RELEASE_KEY_ALIAS="$RS_ALIAS" >> gradle.properties
           echo RELEASE_KEY_PASSWORD="$RS_KEY_PASS" >> gradle.properties
           echo RELEASE_STORE_PASSWORD="$RS_STORE_PASS" >> gradle.properties
           echo RELEASE_STORE_FILE='./key.jks' >> gradle.properties
-          echo "$RS_FILE" | python3 -c "import sys,base64; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read().strip()))" > $GITHUB_WORKSPACE/app/key.jks
 
       - name: Build Release (原包名)
         run: |

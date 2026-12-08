@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
  * 三核心界面 baseline profile 采集: 小说阅读 / 书架 / 书源编辑。
  *
  * 采集目标: :app 的 nonMinifiedRelease 变体 (扩展自 release, 复制其 applicationIdSuffix,
- * 故包名为 `shutiao.reader` + `.release`; 官方插件 initWith(release) 语义)。
+ * 故包名为 `legado999.reader` + `.release`; 官方插件 initWith(release) 语义)。
  * 设备要求: Android 13 (API 33)+ 或已 root 的 Android 9 (API 28)+ (BaselineProfileRule 官方限制)。
  * 数据预置: 建议采集前在设备上手动完成一次首启初始化, 并在书架导入至少一本书,
  *   阅读页轨迹才能被采集 (书架为空时自动跳过阅读页部分, 不报错)。
@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
  * - 首启拦截链: 隐私协议「同意」→ 帮助文档「确认」→ 「设置本地密码」对话框「取消」;
  * - 阅读页正文为 Canvas 绘制无文字, 翻页走默认点击动作 (右 1/3 下一页 / 中心菜单 / 左 1/3 上一页)。
  */
-private const val PACKAGE_NAME = "shutiao.reader.release"
+private const val PACKAGE_NAME = "legado999.reader.release"
 
 // 底部导航 tab 图标 contentDescription
 private const val TAB_BOOKSHELF = "书架"

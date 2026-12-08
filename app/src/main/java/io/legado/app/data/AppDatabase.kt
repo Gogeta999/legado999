@@ -34,7 +34,7 @@ val appDb by lazy {
     Room.databaseBuilder(App.instance, AppDatabase::class.java, AppDatabase.DATABASE_NAME)
         // Room 3 移除了 SupportSQLiteOpenHelper, 改由 driver 打开框架 SQLite
         .setDriver(AndroidSQLiteDriver())
-        // 包名已由 io.legado.app 改为 shutiao.reader（DB v80 时），新包名最低从 v80 起，
+        // 包名已由 io.legado.app 改为 legado999.reader（DB v80 起脱离原包名），新包名最低从 v80 起，
         // 之前所有版本的旧库都属于不同应用，无法原地升级，统一走破坏性重建。
         .fallbackToDestructiveMigrationFrom(
             false,

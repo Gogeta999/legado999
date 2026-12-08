@@ -87,7 +87,7 @@ kotlin {
                     framework {
                         baseName = "shared"
                         isStatic = false
-                        binaryOption("bundleId", "shutiao.reader.shared")
+                        binaryOption("bundleId", "legado999.reader.shared")
                     }
                     all {
                         linkerOpts("-L${nativeLibDir.absolutePath}", "-lquickjs", "-lsqlite3")
