@@ -171,8 +171,9 @@ class App : Application() {
         // 注册 appString 平台 provider (commonMain 非 UI 层字符串通道): 先后台暖缓存
         // 常用 key (填热 Compose Resources AsyncCache), 再注册 provider; 取值走
         // androidAppString 直取, 缓存命中后零 IO, 未命中同步兜底读取 (预热只是加速,
-        // 非正确性前提); 须在 Locale.setDefault 之后 — attachBaseContext 的
-        // AppContextWrapper.wrap 已设置
+        // 非正确性前提); 须在进程级 Locale 校准之后 (防止 ActivityThread 在
+        // attachBaseContext 与 onCreate 之间重设 LocaleList.getDefault)
+        AppContextWrapper.applyProcessLocale(this)
         warmAppStringCache()
         registerComposeStringProviders()
         // 规则订阅每日自动更新的导入实现 (复用 :ui 的导入链, 见 RuleSubAutoUpdateHook)
@@ -400,6 +401,7 @@ class App : Application() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        AppContextWrapper.applyProcessLocale(this)
         val diff = newConfig.diff(oldConfig)
         if ((diff and ActivityInfo.CONFIG_UI_MODE) != 0) {
             applyDayNight(this)

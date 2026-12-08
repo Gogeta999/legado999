@@ -30,6 +30,13 @@ interface PreferenceProvider {
     fun getFloat(key: String, default: Float = 0f): Float
 
     fun putString(key: String, value: String?)
+
+    /**
+     * 同步落盘写入（供写完立刻杀进程重启等场景使用，如切换语言）。
+     * 默认委托 [putString]；Android 端覆写为 SharedPreferences.Editor.commit()，
+     * 避免异步 apply() 在 Process.killProcess 之前尚未落盘导致新值丢失。
+     */
+    fun putStringSync(key: String, value: String?) = putString(key, value)
     fun putInt(key: String, value: Int)
     fun putBoolean(key: String, value: Boolean)
     fun putLong(key: String, value: Long)

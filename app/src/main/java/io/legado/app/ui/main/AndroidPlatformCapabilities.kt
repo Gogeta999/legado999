@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import io.legado.app.App
+import io.legado.app.base.AppContextWrapper
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
@@ -1430,7 +1431,8 @@ class AndroidPlatformCapabilities(
 
     // 对照原版 OtherConfigFragment 的 PreferKey.language -> appCtx.restart()
     override fun applyAppLanguage() {
-        App.instance.restart()
+        AppContextWrapper.applyProcessLocale(activity)
+        activity.restart()
     }
 
     // 媒体按键: MediaButtonReceiver 读 readAloudByMediaButton

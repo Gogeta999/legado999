@@ -1,5 +1,6 @@
 package io.legado.app.help.config
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
@@ -77,6 +78,13 @@ class AndroidPreferenceProvider : PreferenceProvider {
         prefs.edit().apply {
             if (value == null) remove(key) else putString(key, value)
         }.apply()
+    }
+
+    @SuppressLint("ApplySharedPref")
+    override fun putStringSync(key: String, value: String?) {
+        prefs.edit().apply {
+            if (value == null) remove(key) else putString(key, value)
+        }.commit()
     }
 
     override fun putInt(key: String, value: Int) {

@@ -194,6 +194,8 @@ fun OtherConfigScreen(
                     entries = languageEntries,
                     values = languageValues,
                     defaultValue = "auto",
+                    // 切语言后立刻杀进程重启，必须同步 commit 落盘，否则 Android 异步 apply() 会丢写
+                    syncCommit = true,
                     // 对照原版 onSharedPreferenceChanged 的 PreferKey.language -> appCtx.restart()
                     onValueChange = { onLanguageChange() },
                 )

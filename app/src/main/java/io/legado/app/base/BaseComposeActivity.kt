@@ -72,6 +72,8 @@ abstract class BaseComposeActivity(
         initTheme()
         window.decorView.disableAutoFill()
         super.onCreate(savedInstanceState)
+        // 防止 AppCompatDelegate / ActivityThread 在 attachBaseContext 后覆盖进程默认 LocaleList
+        AppContextWrapper.applyProcessLocale(this)
         // 文件选择会话须在 STARTED 前随宿主建立: 系统选择器通道在此时登记到
         // activityResultRegistry (带 lifecycleOwner 的重载禁止 STARTED 后登记),
         // 之后的动态入口 (含重建后) 只发起请求, 不再登记
@@ -136,6 +138,7 @@ abstract class BaseComposeActivity(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        AppContextWrapper.applyProcessLocale(this)
         reapplySystemBarAppearance()
         // 屏幕配置变化会把窗口系统栏重置为页面默认值 (阅读页可见期内的图标明暗/导航栏底色也
         // 被覆盖), 复用 SYSTEM_UI 事件让阅读页重读配置并重下发外观

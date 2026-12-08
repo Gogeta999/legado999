@@ -17,17 +17,30 @@ import java.util.Locale
 @Suppress("unused")
 object AppContextWrapper {
 
+    /**
+     * 同步进程级 Locale（java.util.Locale 与 API 24+ android.os.LocaleList）。
+     *
+     * CMP 1.11 的 DefaultComposeEnvironment 经 AndroidLocaleDelegateAPI24 读
+     * android.os.LocaleList.getDefault()，getSystemEnvironment 读 java.util.Locale.getDefault()；
+     * 仅调 Locale.setDefault 会残留旧系统语言在 LocaleList，且启动/配置变更期间可能被框架重置，
+     * 故统一走本入口双写并在 App/Activity 生命周期内重新校准。
+     */
+    @SuppressLint("ObsoleteSdkInt")
+    fun applyProcessLocale(context: Context): Locale {
+        val targetLocale = getSetLocale(context)
+        Locale.setDefault(targetLocale)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            LocaleList.setDefault(LocaleList(targetLocale))
+        }
+        return targetLocale
+    }
+
     @SuppressLint("ObsoleteSdkInt", "AppBundleLocaleChanges")
     fun wrap(context: Context): Context {
         val resources: Resources = context.resources
-        val configuration: Configuration = resources.configuration
-        val targetLocale = getSetLocale(context)
-        // 迁移后 R.string 已删除, 多语言统一走 shared composeResources (CMP 通道读
-        // Locale.getDefault() 选 locale: Composable 的 Locale.current 与 suspend 的
-        // getSystemEnvironment 均源自它)。createConfigurationContext 只影响旧 R.string
-        // 资源, 故此处同步设置进程级 Locale, 保证 CMP 三通道与 R.string 时代语言一致
-        // (attachBaseContext 主线程执行, 早于任何资源读取)。
-        Locale.setDefault(targetLocale)
+        // 拷贝 Configuration 而非原地修改，避免破坏 AppCompatDelegateImpl.attachBaseContext2 的 delta 计算
+        val configuration = Configuration(resources.configuration)
+        val targetLocale = applyProcessLocale(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             configuration.setLocale(targetLocale)
             configuration.setLocales(LocaleList(targetLocale))

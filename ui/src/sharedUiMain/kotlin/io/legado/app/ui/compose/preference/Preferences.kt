@@ -311,6 +311,7 @@ fun PreferenceScope.listPreference(
     icon: Painter? = null,
     enabled: Boolean = true,
     isBottomBackground: Boolean = false,
+    syncCommit: Boolean = false,
     onValueChange: ((String) -> Unit)? = null,
 ) = preferenceItem {
     // 替代 LocalContext.current: commonMain 走 PreferenceProviders 单例
@@ -338,7 +339,11 @@ fun PreferenceScope.listPreference(
                 val v = values[i]
                 value = v
                 // 替代 context.putPrefString: 走 PreferenceProviders 单例
-                pref.putString(prefKey, v)
+                if (syncCommit) {
+                    pref.putStringSync(prefKey, v)
+                } else {
+                    pref.putString(prefKey, v)
+                }
                 onValueChange?.invoke(v)
             },
         )
@@ -356,6 +361,7 @@ fun PreferenceScope.iconListPreference(
     summary: String? = null,
     enabled: Boolean = true,
     isBottomBackground: Boolean = false,
+    syncCommit: Boolean = false,
     onValueChange: ((String) -> Unit)? = null,
 ) = preferenceItem {
     // 替代 LocalContext.current: commonMain 走 PreferenceProviders 单例
@@ -390,7 +396,11 @@ fun PreferenceScope.iconListPreference(
                 val v = values[i]
                 value = v
                 // 替代 context.putPrefString: 走 PreferenceProviders 单例
-                pref.putString(prefKey, v)
+                if (syncCommit) {
+                    pref.putStringSync(prefKey, v)
+                } else {
+                    pref.putString(prefKey, v)
+                }
                 onValueChange?.invoke(v)
             },
         )
