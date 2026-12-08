@@ -11,7 +11,7 @@
 Legado999 / 开源阅读（个人修改版）
 <br>
 基于 Kotlin Multiplatform 构建的自由开源阅读应用，支持 Android、桌面端（Windows / macOS /
-Linux）、iOS 和鸿蒙。
+Linux）和 iOS。
 </div>
 
 > **来源与声明**
@@ -36,9 +36,8 @@ Legado 已基于 Kotlin Multiplatform (KMP) 重构，同一套代码覆盖以下
 | Android                      | ✅ 主力平台，功能完整                          |
 | 桌面端（Windows / macOS / Linux） | ✅ Compose Multiplatform 桌面版          |
 | iOS                          | 🟡 基本可用（iosApp）                      |
-| 鸿蒙（HarmonyOS / OpenHarmony）  | 🚧 理论可用，构建时需开启 `enableOhosTarget` 开关 |
 
-> 注：iOS 与鸿蒙暂只提供未签名包；功能完善度以 Android 版为准。
+> 注：iOS 暂只提供未签名包；功能完善度以 Android 版为准。
 
 <a href="#readme">
     <img src="https://img.shields.io/badge/-返回顶部-orange.svg" alt="#" align="right">

@@ -10,7 +10,7 @@
 Legado999 / Open-Source Reader (Personal Fork)
 <br>
 A free and open-source reader built with Kotlin Multiplatform, running on Android,
-Desktop (Windows / macOS / Linux), iOS and HarmonyOS.
+Desktop (Windows / macOS / Linux), and iOS.
 </div>
 
 > **Attribution & Notice**
@@ -36,9 +36,8 @@ platforms:
 | Android                           | ✅ Primary platform, full features                                      |
 | Desktop (Windows / macOS / Linux) | ✅ Compose Multiplatform desktop app                                    |
 | iOS                               | 🟡 Basically usable (iosApp)                                           |
-| HarmonyOS (OpenHarmony)           | 🚧 Theoretically available, requires the `enableOhosTarget` build flag |
 
-> Note: iOS and HarmonyOS are currently distributed as unsigned packages only; features are subject
+> Note: iOS is currently distributed as unsigned packages only; features are subject
 > to the Android version.
 
 <a href="#readme">
