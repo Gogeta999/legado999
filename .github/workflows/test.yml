@@ -139,7 +139,7 @@ jobs:
             git log -10 --pretty=format:"- %<(72,trunc)%s (%h)" >> RELEASE_NOTES.md
           fi
       - name: Upload Release Notes
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: RELEASE_NOTES.md
@@ -252,7 +252,7 @@ jobs:
 
       # 已选变体构建完后一次上传
       - name: Upload Artifacts (Android)
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ env.product }}.apk
           path: apk/*.apk
