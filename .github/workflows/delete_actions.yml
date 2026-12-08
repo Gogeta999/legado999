@@ -1,20 +1,57 @@
-name: Delete All Workflow Runs
-on:
-  workflow_dispatch: # 允许手动触发
+name: Clean Non-Build Workflow Runs
 
-# 删除 workflow run 记录需要 actions: write
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '仅预览要删除的记录（不实际删除）；确认无误后取消勾选再跑一次'
+        required: false
+        default: true
+        type: boolean
+
 permissions:
   actions: write
   contents: read
 
 jobs:
-  del_runs:
+  clean:
     runs-on: ubuntu-latest
     steps:
-      - name: Delete workflow runs
-        uses: Mattraks/delete-workflow-runs@v2
-        with:
-          token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          retain_days: 1      # 保留多少天的记录（0代表全删）
-          keep_minimum_runs: 5 # 最少保留多少次记录（0代表全删）
+      - name: Delete workflow runs without [build]
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SELF_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          # 先全量收集再逐条删除，避免边翻页边删导致漏删
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
+            --jq '.workflow_runs[]
+              | select(.status == "completed")
+              | select(((.display_title // "") | contains("[build]")) | not)
+              | "\(.id)\t\(.name)\t\(.conclusion // "-")\t\((.display_title // "") | gsub("[\r\n\t]+"; " "))"' \
+            > /tmp/to_delete.tsv
+
+          total=$(wc -l < /tmp/to_delete.tsv)
+          echo "匹配到 $total 条不含 [build] 的已完成记录（DRY_RUN=$DRY_RUN）"
+
+          deleted=0
+          failed=0
+          while IFS=$'\t' read -r id name conclusion title; do
+            [ -n "$id" ] || continue
+            [ "$id" = "$SELF_RUN_ID" ] && continue
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "[预览删除] #$id | $name | $conclusion | $title"
+            else
+              echo "[删除] #$id | $name | $conclusion | $title"
+              if gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id" >/dev/null 2>&1; then
+                deleted=$((deleted + 1))
+              else
+                echo "::warning::删除 #$id 失败"
+                failed=$((failed + 1))
+              fi
+            fi
+          done < /tmp/to_delete.tsv
+
+          echo "完成：已删除 $deleted 条，失败 $failed 条（总计匹配 $total 条）"
