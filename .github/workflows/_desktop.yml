@@ -9,6 +9,21 @@ on:
         description: '注入 packageVersion 的版本号 (如 3.26.0901)'
         required: true
         type: string
+      windows:
+        description: '构建 Windows (MSI + 便携 zip)'
+        required: false
+        default: true
+        type: boolean
+      linux:
+        description: '构建 Linux (DEB + RPM)'
+        required: false
+        default: true
+        type: boolean
+      macos:
+        description: '构建 macOS (DMG)'
+        required: false
+        default: true
+        type: boolean
 
 # 三端统一 bash, 收集脚本才能只写一份。路径一律用 $GITHUB_WORKSPACE 或相对路径:
 # ${{ github.workspace }} 是表达式, 在 bash 解析前就贴进脚本, Windows 上的反斜杠
@@ -18,28 +33,55 @@ defaults:
     shell: bash
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.build-matrix.outputs.matrix }}
+      has_targets: ${{ steps.build-matrix.outputs.has_targets }}
+    steps:
+      - id: build-matrix
+        env:
+          BUILD_WINDOWS: ${{ inputs.windows }}
+          BUILD_LINUX: ${{ inputs.linux }}
+          BUILD_MACOS: ${{ inputs.macos }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+
+          items = []
+          if os.environ.get("BUILD_WINDOWS") == "true":
+              items.append({
+                  "os": "windows-latest",
+                  # Git Bash 下走 .bat: 沿用原生 Windows 启动路径;
+                  # packagePortableZip 仅 Windows 有 (onlyIf), 复用 createReleaseDistributable 产物
+                  "gradlew": "./gradlew.bat",
+                  "tasks": ":desktop:packageReleaseMsi :desktop:packagePortableZip",
+              })
+          if os.environ.get("BUILD_LINUX") == "true":
+              items.append({
+                  "os": "ubuntu-latest",
+                  "gradlew": "./gradlew",
+                  "tasks": ":desktop:packageReleaseDeb :desktop:packageReleaseRpm",
+              })
+          if os.environ.get("BUILD_MACOS") == "true":
+              items.append({
+                  "os": "macos-latest",
+                  "gradlew": "./gradlew",
+                  "tasks": ":desktop:packageReleaseDmg",
+              })
+
+          print(f"matrix={json.dumps(items, separators=(',', ':'))}")
+          print(f"has_targets={'true' if items else 'false'}")
+          PY
+
   package:
+    needs: plan
+    if: ${{ needs.plan.outputs.has_targets == 'true' }}
     strategy:
       # 一端挂了不连累另两端
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            # Git Bash 下走 .bat: 沿用原生 Windows 启动路径。注意 gradlew 的路径转换块
-            # 对 cygwin 与 msys 都生效 (uname 的 MSYS*/MINGW* 分支会置 msys, 并与 cygwin
-            # 共用同一个 cygpath 转换分支), 故原「只认 cygwin / 缺 msys 分支」的说法不成立。
-            # 仍选 .bat 是有意保留 (完全绕开 cygpath 转换), 但改用 sh 版是否真会报
-            # Could not find or load main class 未查证。
-            gradlew: ./gradlew.bat
-            # packagePortableZip 仅 Windows 有 (onlyIf), 复用 createReleaseDistributable
-            # 产物 (packageReleaseMsi 上游), 仅打 zip 不经安装器
-            tasks: ':desktop:packageReleaseMsi :desktop:packagePortableZip'
-          - os: ubuntu-latest
-            gradlew: ./gradlew
-            tasks: ':desktop:packageReleaseDeb :desktop:packageReleaseRpm'
-          - os: macos-latest
-            gradlew: ./gradlew
-            tasks: ':desktop:packageReleaseDmg'
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
       APP_VERSION: ${{ inputs.version }}

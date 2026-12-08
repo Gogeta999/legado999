@@ -4,24 +4,38 @@ on:
   push:
     branches:
       - '**'
-    # 文档/资源类变更不触发完整 beta 构建发布
-    paths-ignore:
-      - '**.md'
-      - '**/assets/**'
-      - '**/ISSUE_TEMPLATE/**'
-      - '**/modules/web/**'
-  pull_request:
-    paths-ignore:
-      - '**.md'
-      - '**/assets/**'
-      - '**/ISSUE_TEMPLATE/**'
-      - '**/modules/web/**'
-  workflow_run:
-    workflows: [Build Web]
-    branches: [ '**' ]
-    types:
-      - completed
   workflow_dispatch:
+    inputs:
+      android:
+        description: 'Android 原包名 (legado999.reader.release)'
+        required: false
+        default: true
+        type: boolean
+      coexist:
+        description: 'Android 共存版 (legado999.reader.releaseA)'
+        required: false
+        default: false
+        type: boolean
+      windows:
+        description: 'Windows 桌面版 (MSI + 便携 zip)'
+        required: false
+        default: false
+        type: boolean
+      linux:
+        description: 'Linux 桌面版 (DEB + RPM)'
+        required: false
+        default: false
+        type: boolean
+      macos:
+        description: 'macOS 桌面版 (DMG)'
+        required: false
+        default: false
+        type: boolean
+      publish_release:
+        description: '同步发布到 beta Release（关闭则仅保留 Actions Artifacts）'
+        required: false
+        default: true
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,12 +49,24 @@ jobs:
 
   prepare:
     runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.event.head_commit.message, 'Merge pull request') && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    # 平时 push 不打包；仅在 commit message 包含 [build]（全平台打包）或手动 Run workflow（精选平台）时运行
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build]')) }}
     outputs:
       version: ${{ steps.set-ver.outputs.version }}
       lanzou: ${{ steps.check.outputs.lanzou }}
       telegram: ${{ steps.check.outputs.telegram }}
+      android: ${{ steps.targets.outputs.android }}
+      coexist: ${{ steps.targets.outputs.coexist }}
+      windows: ${{ steps.targets.outputs.windows }}
+      linux: ${{ steps.targets.outputs.linux }}
+      macos: ${{ steps.targets.outputs.macos }}
+      any_android: ${{ steps.targets.outputs.any_android }}
+      any_desktop: ${{ steps.targets.outputs.any_desktop }}
+      publish_release: ${{ steps.targets.outputs.publish_release }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 25
       - id: set-ver
         run: |
           echo "version=$(date -d "8 hour" -u +3.%y.%m%d%H%M)" >> $GITHUB_OUTPUT
@@ -52,9 +78,76 @@ jobs:
         run: |
           [ -z "$LANZOU_ID" ] || echo "lanzou=yes" >> $GITHUB_OUTPUT
           [ -z "$BOT_TOKEN" ] || echo "telegram=yes" >> $GITHUB_OUTPUT
+      - id: targets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IN_ANDROID: ${{ inputs.android }}
+          IN_COEXIST: ${{ inputs.coexist }}
+          IN_WINDOWS: ${{ inputs.windows }}
+          IN_LINUX: ${{ inputs.linux }}
+          IN_MACOS: ${{ inputs.macos }}
+          IN_PUBLISH: ${{ inputs.publish_release }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            android=true
+            coexist=true
+            windows=true
+            linux=true
+            macos=true
+            publish_release=true
+          else
+            android="${IN_ANDROID:-true}"
+            coexist="${IN_COEXIST:-false}"
+            windows="${IN_WINDOWS:-false}"
+            linux="${IN_LINUX:-false}"
+            macos="${IN_MACOS:-false}"
+            publish_release="${IN_PUBLISH:-true}"
+          fi
+          any_android=false
+          if [ "$android" = "true" ] || [ "$coexist" = "true" ]; then
+            any_android=true
+          fi
+          any_desktop=false
+          if [ "$windows" = "true" ] || [ "$linux" = "true" ] || [ "$macos" = "true" ]; then
+            any_desktop=true
+          fi
+          if [ "$any_android" = "false" ] && [ "$any_desktop" = "false" ]; then
+            echo "::error::请至少勾选一个要构建的平台"
+            exit 1
+          fi
+          {
+            echo "android=$android"
+            echo "coexist=$coexist"
+            echo "windows=$windows"
+            echo "linux=$linux"
+            echo "macos=$macos"
+            echo "any_android=$any_android"
+            echo "any_desktop=$any_desktop"
+            echo "publish_release=$publish_release"
+          } >> "$GITHUB_OUTPUT"
+      - name: Generate Release Notes
+        run: |
+          echo "## 更新日志" > RELEASE_NOTES.md
+          if [ "${{ github.ref_name }}" != "master" ]; then
+            echo "⚠️ **注意：当前分支为 ${{ github.ref_name }}，包含实验性功能，可能有破坏性变更。**" >> RELEASE_NOTES.md
+            echo "" >> RELEASE_NOTES.md
+          fi
+          BEFORE="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" == "push" ] && git rev-parse --verify -q "$BEFORE^{commit}" >/dev/null; then
+            git log "$BEFORE..${{ github.event.after }}" --pretty=format:"- %<(72,trunc)%s (%h)" | head -20 >> RELEASE_NOTES.md
+          else
+            git log -10 --pretty=format:"- %<(72,trunc)%s (%h)" >> RELEASE_NOTES.md
+          fi
+      - name: Upload Release Notes
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-notes
+          path: RELEASE_NOTES.md
+          if-no-files-found: ignore
 
   build:
     needs: prepare
+    if: ${{ needs.prepare.outputs.any_android == 'true' }}
     runs-on: ubuntu-latest
     # 发布收口到 publish job, 本 job 只需只读权限 (默认)
     env:
@@ -120,6 +213,7 @@ jobs:
           echo RELEASE_STORE_FILE='./key.jks' >> gradle.properties
 
       - name: Build Release (原包名)
+        if: ${{ needs.prepare.outputs.android == 'true' }}
         run: |
           echo "开始${{ env.product }}原包名构建"
           chmod +x gradlew
@@ -128,35 +222,9 @@ jobs:
           mkdir -p apk/
           find app/build/outputs/renamed-apks -name "*.apk" -exec mv {} apk/ \;
 
-      - name: Release Note & Tag
-        if: github.event_name != 'pull_request'
-        run: |
-          echo "## 更新日志" > RELEASE_NOTES.md
-          if [ "${{ github.ref_name }}" != "master" ]; then
-            echo "⚠️ **注意：当前分支为 ${{ github.ref_name }}，包含实验性功能，可能有破坏性变更。**" >> RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-          fi
-          # 新分支首推/force-push 时 event.before 是 40 个 0 或已不存在, git log 会 fatal: bad object
-          # 拖挂整个 build; 校验通不过就退回最近 10 条
-          BEFORE="${{ github.event.before }}"
-          if [ "${{ github.event_name }}" == "push" ] && git rev-parse --verify -q "$BEFORE^{commit}" >/dev/null; then
-            git log "$BEFORE..${{ github.event.after }}" --pretty=format:"- %<(72,trunc)%s (%h)" | head -20 >> RELEASE_NOTES.md
-          else
-            git log -10 --pretty=format:"- %<(72,trunc)%s (%h)" >> RELEASE_NOTES.md
-          fi
-
-      # 发布在 publish job (_publish.yml), 这里只把更新日志传上去
-      - name: Upload Release Notes
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v6
-        with:
-          name: release-notes
-          path: RELEASE_NOTES.md
-          if-no-files-found: ignore
-
       - name: Post (原包名) to Telegram
         # 时序在共存构建前: 此时 apk/ 仅含原包名产物, 通配不会带出共存包
-        if: github.event_name != 'pull_request' && needs.prepare.outputs.telegram == 'yes'
+        if: needs.prepare.outputs.android == 'true' && needs.prepare.outputs.telegram == 'yes'
         uses: xireiki/channel-post@v1
         with:
           chat_id: ${{ secrets.CHANNEL_ID }}
@@ -169,18 +237,21 @@ jobs:
 
       # --- 接着编译共存版 ---
       - name: Build ReleaseA (共存)
+        if: ${{ needs.prepare.outputs.coexist == 'true' }}
         # -PcoexistBuild=true 一并决定 applicationIdSuffix (.releaseA) 与 APK 名后缀 (_releaseA);
         # 后者是应用内更新挑选共存安装包的依据 (AppReleaseInfo.isCoexist), 也让两个变体产物不互相覆盖
         # -x lintVitalAppRelease: 共存版与原包名同一份源码、同一个工作区, lint 只看源码与依赖,
         # 两遍结论相同; 实测该 lint 单次 2~11 分钟 (安卓构建耗时的一半以上), 不重复跑
         run: |
           echo "开始${{ env.product }}共存构建"
+          chmod +x gradlew
           ./gradlew assemble${{ env.product }}release -PappVersion=$VERSION -PcoexistBuild=true -x lintVitalAppRelease $GRADLE_ARGS
           echo "收集共存版APK"
+          mkdir -p apk/
           find app/build/outputs/renamed-apks -name "*.apk" -exec mv {} apk/ \;
 
-      # 两个变体构建完后一次上传 (原包名 + 共存), 不再分两次
-      - name: Upload Artifacts (原包名 + 共存)
+      # 已选变体构建完后一次上传
+      - name: Upload Artifacts (Android)
         uses: actions/upload-artifact@v6
         with:
           name: ${{ env.product }}.apk
@@ -188,9 +259,9 @@ jobs:
           # 一个 APK 都没搬到就当场失败: 否则 publish 会发出一个只有更新日志的空 Release
           if-no-files-found: error
 
-      # 合并原两次蓝奏上传为一次: 此时 apk/ 含两个变体全部产物
-      - name: Upload To Lanzou (原包名 + 共存)
-        if: github.event_name != 'pull_request' && needs.prepare.outputs.lanzou == 'yes'
+      # 合并原两次蓝奏上传为一次: 此时 apk/ 含已选变体全部产物
+      - name: Upload To Lanzou (Android)
+        if: needs.prepare.outputs.lanzou == 'yes'
         continue-on-error: true
         run: |
           python3 .github/scripts/lzy_web.py "${{ github.workspace }}/apk/" "${{ secrets.LANZOU_FOLDER_ID }}"
@@ -199,7 +270,7 @@ jobs:
           phpdisk_info: ${{ secrets.LANZOU_PSD }}
 
       - name: Post (共存) to Telegram
-        if: github.event_name != 'pull_request' && needs.prepare.outputs.telegram == 'yes'
+        if: needs.prepare.outputs.coexist == 'true' && needs.prepare.outputs.telegram == 'yes'
         uses: xireiki/channel-post@v1
         with:
           chat_id: ${{ secrets.CHANNEL_ID }}
@@ -210,13 +281,17 @@ jobs:
           path: apk/*releaseA*.apk
           method: sendFile
 
-  # ===== 桌面三端 MSI/便携zip/DEB/RPM/DMG (与 Android build 并行) =====
+  # ===== 桌面三端 MSI/便携zip/DEB/RPM/DMG (与 Android build 并行, 按需勾选) =====
   # 实现在 _desktop.yml, 与 release.yml 共用同一份。
   desktop:
     needs: prepare
+    if: ${{ needs.prepare.outputs.any_desktop == 'true' }}
     uses: ./.github/workflows/_desktop.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
+      windows: ${{ needs.prepare.outputs.windows == 'true' }}
+      linux: ${{ needs.prepare.outputs.linux == 'true' }}
+      macos: ${{ needs.prepare.outputs.macos == 'true' }}
 
   # ===== 鸿蒙 HAP (CI 不构建, 仅本地; 2026-08-19 查证结论) =====
   # 决策: 维持本地构建, CI 不建鸿蒙 job。原因链如下 (均已实测查证):
@@ -264,8 +339,9 @@ jobs:
   # 等 Android + 桌面三端跑完后一次性发布, 把 APK/MSI/portable zip/DEB/RPM/DMG 全挂上去。
   publish:
     needs: [ prepare, build, desktop ]
-    # !cancelled(): 桌面某一端挂了也要把已成功的产物发出去; Android 没出包则不发
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build.result == 'success' }}
+    # !cancelled(): 桌面某一端挂了也要把已成功的产物发出去；若选了 Android 则要求 Android 成功，
+    # 若只选了桌面端则要求 desktop 成功；关闭 publish_release 时跳过发 Release（仅保留 Actions Artifacts）
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.publish_release == 'true' && ((needs.prepare.outputs.any_android == 'true' && needs.build.result == 'success') || (needs.prepare.outputs.any_android != 'true' && needs.desktop.result == 'success')) }}
     permissions:
       contents: write
     uses: ./.github/workflows/_publish.yml
