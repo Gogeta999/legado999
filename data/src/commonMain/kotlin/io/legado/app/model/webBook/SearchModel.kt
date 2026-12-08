@@ -10,6 +10,7 @@ import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.releaseHtmlData
 import io.legado.app.help.config.AppConfigProviders
 import io.legado.app.help.coroutine.IoDispatcher
+import io.legado.app.help.http.StrResponse
 import io.legado.app.help.source.SearchBookFilter
 import io.legado.app.model.analyzeRule.AnalyzeUrlCore
 import io.legado.app.utils.concurrent.newConcurrentMap
@@ -316,6 +317,8 @@ class SearchModel(private val scope: CoroutineScope, private val callBack: CallB
                 }
                 var invalidated = false
                 var freshInvalidated = false
+                var resolvedRequestUrl: String? = null
+                var lastResponse: StrResponse? = null
                 val page = withTimeout(timeLimit) {
                     WebBook.getBookListAwait(
                         request.source, request.round.key, request.page,
@@ -326,6 +329,7 @@ class SearchModel(private val scope: CoroutineScope, private val callBack: CallB
                                 author.contains(request.round.key)
                         },
                         onUrlResolved = { analyzeUrl: AnalyzeUrlCore ->
+                            resolvedRequestUrl = analyzeUrl.url
                             val resolved = synchronized(stateLock) {
                                 if (!isCurrentLocked(request)) null
                                 else {
@@ -349,13 +353,21 @@ class SearchModel(private val scope: CoroutineScope, private val callBack: CallB
                         optionSelections = request.selections,
                         tags = request.round.tagValues,
                         pluginFilters = filters,
+                        onResponse = { response -> lastResponse = response },
                     )
+                }
+                val emptyResponseError = if (page.books.isEmpty()) {
+                    lastResponse?.let { inspectEmptySearchResponse(request.source, resolvedRequestUrl, it) }
+                } else {
+                    null
                 }
                 if (!synchronized(stateLock) { isCurrentLocked(request) }) {
                     clearSourceTask(request, self)
                     SourcePageOutcome.Skipped
                 } else if (invalidated && !freshInvalidated) {
                     SourcePageOutcome.Invalidated(url, request.round, request.generation, self)
+                } else if (emptyResponseError != null) {
+                    SourcePageOutcome.Failed(url, request.round, request.generation, emptyResponseError, self)
                 } else {
                     SourcePageOutcome.Loaded(
                         SourcePageResult(
@@ -520,6 +532,7 @@ class SearchModel(private val scope: CoroutineScope, private val callBack: CallB
                 rebuildAggregate(precision)
                 recomputeHasMoreLocked()
                 currentCoroutineContext().ensureActive()
+                callBack.onSearchSourceSuccess(result.round, sourceUrl)
                 callBack.onSearchSuccess(result.round, searchBooks)
                 callBack.onSearchGroupsChanged(result.round, groupSnapshot())
                 callBack.onSearchHasMoreChanged(result.round, hasMore)
@@ -850,6 +863,9 @@ class SearchModel(private val scope: CoroutineScope, private val callBack: CallB
         fun onSearchGroupsChanged(request: SearchRequest, groups: List<SourceSearchGroup>) {}
         fun onSearchFinish(request: SearchRequest, isEmpty: Boolean, hasMore: Boolean)
         fun onSearchCancel(request: SearchRequest?, exception: Throwable? = null)
+
+        /** 单源本页请求成功 (含 0 条结果): 用于重置连续失败计数与断网保护判定。 */
+        fun onSearchSourceSuccess(request: SearchRequest, sourceUrl: String) {}
 
         /** 单源请求失败: 只影响该源, 不取消其它源。 */
         fun onSearchSourceError(request: SearchRequest, sourceUrl: String, error: Throwable) {}

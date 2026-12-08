@@ -12,6 +12,8 @@ import legado.ui.generated.resources.add_to_text_context_menu_s
 import legado.ui.generated.resources.add_to_text_context_menu_t
 import legado.ui.generated.resources.audio_play_wake_lock
 import legado.ui.generated.resources.auto_check_update
+import legado.ui.generated.resources.auto_disable_search_failed_source_summary
+import legado.ui.generated.resources.auto_disable_search_failed_source_title
 import legado.ui.generated.resources.book_info_delete_alert_summary
 import legado.ui.generated.resources.book_info_delete_alert_title
 import legado.ui.generated.resources.book_tree_uri_t
@@ -133,6 +135,8 @@ fun OtherConfigScreen(
     val titleHomePage = stringResource(Res.string.default_home_page)
     val titleAutoRefresh = stringResource(Res.string.pt_auto_refresh)
     val summaryAutoRefresh = stringResource(Res.string.ps_auto_refresh)
+    val titleAutoDisableSearchFailed = stringResource(Res.string.auto_disable_search_failed_source_title)
+    val summaryAutoDisableSearchFailed = stringResource(Res.string.auto_disable_search_failed_source_summary)
     val titlePredictiveBack = stringResource(Res.string.predictive_back_title)
     val summaryPredictiveBack = stringResource(Res.string.predictive_back_summary)
     val titleDevFeat = stringResource(Res.string.click_book_open_read)
@@ -212,6 +216,12 @@ fun OtherConfigScreen(
                 title = titleAutoRefresh,
                 summary = summaryAutoRefresh,
                 defaultValue = false,
+            )
+            switchPreference(
+                prefKey = PreferKey.autoDisableSearchFailedSource,
+                title = titleAutoDisableSearchFailed,
+                summary = summaryAutoDisableSearchFailed,
+                defaultValue = true,
             )
             // 预测式返回: 只有 Android 有跟手通道; 开关即时生效 (下一页返回就按新规则走)
             if (showPredictiveBack) {

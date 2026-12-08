@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +66,8 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.entities.SearchKeyword
 import io.legado.app.help.config.AppConfigProviders
+import io.legado.app.help.toast.Toasters
+import io.legado.app.ui.compose.platform.syncGetString
 import io.legado.app.model.webBook.ExploreOptionUiState
 import io.legado.app.model.webBook.PluginFilterSession
 import io.legado.app.model.webBook.SEARCH_LAYOUT_SOURCE_GROUP
@@ -122,6 +126,8 @@ import legado.ui.generated.resources.precision_search
 import legado.ui.generated.resources.search
 import legado.ui.generated.resources.searchHistory
 import legado.ui.generated.resources.search_book_key
+import legado.ui.generated.resources.search_login_required_banner_title
+import legado.ui.generated.resources.search_login_required_dismiss
 import legado.ui.generated.resources.search_result_empty
 import legado.ui.generated.resources.search_result_empty_close_precision
 import legado.ui.generated.resources.search_result_empty_switch_all
@@ -165,6 +171,9 @@ interface SearchNavCallbacks {
 
     /** 弹出应用日志对话框。 */
     fun onShowAppLog()
+
+    /** 打开书源登录界面 (搜索检测到需要登录时点击提示条触发)。 */
+    fun onLoginSource(sourceUrl: String, source: BookSource?) {}
 
     /**
      * 清空搜索历史 (宿主实现, 通常弹确认对话框)。
@@ -268,6 +277,7 @@ fun SearchScreen(
     val bookshelfVersion by viewModel.bookshelfVersion.collectAsState()
     val precisionSearch by viewModel.precisionSearch.collectAsState()
     val manualStopped by viewModel.manualStopped.collectAsState()
+    val loginRequiredSources by viewModel.loginRequiredSources.collectAsState()
 
     // 封面比例布局状态: 互斥的帮助区与结果区共用一份, 两者切换不丢已确定的 AUTO 比例。
     // 活跃集合 = 搜索结果 ∪ 按源分类各组结果 ∪ 书架命中区, 随结果集增删收敛
@@ -423,6 +433,26 @@ fun SearchScreen(
                         )
                     }
                 } else {
+                    if (loginRequiredSources.isNotEmpty()) {
+                        SearchLoginPromptBanner(
+                            items = loginRequiredSources,
+                            onLoginClick = { item ->
+                                if (item.canOpenLogin) {
+                                    navCallbacks.onLoginSource(item.sourceUrl, item.source)
+                                } else {
+                                    runCatching {
+                                        Toasters.get().toast(
+                                            syncGetString(
+                                                "search_login_required_no_config",
+                                                item.sourceName,
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            onDismiss = viewModel::dismissLoginPrompts,
+                        )
+                    }
                     // 聚簇布局顶部选项行 (单源搜索): 按源分类布局下选项在各源区块内显示, 不重复
                     if (!isSourceGroupLayout) {
                         val topSource = searchSources.singleOrNull()
@@ -1148,6 +1178,68 @@ private fun SourceSection(
             coverSlot = coverSlot,
             inBookshelf = viewModel::isInBookShelf,
         )
+    }
+}
+
+// ===== 需要登录书源提示条 =====
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchLoginPromptBanner(
+    items: List<SearchLoginPromptItem>,
+    onLoginClick: (SearchLoginPromptItem) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = AppTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = DesignTokens.spacingDefault,
+                vertical = DesignTokens.spacingXs,
+            )
+            .clip(DesignTokens.shapeDefault)
+            .background(colors.fillet)
+            .padding(
+                horizontal = DesignTokens.spacingMd,
+                vertical = DesignTokens.spacingDefault,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(Res.string.search_login_required_banner_title),
+                color = colors.primaryText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stringResource(Res.string.search_login_required_dismiss),
+                color = colors.secondaryText,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(DesignTokens.shapeSm)
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = DesignTokens.spacingDefault, vertical = DesignTokens.spacingXs),
+            )
+        }
+        Spacer(Modifier.height(DesignTokens.spacingXs))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            items.forEach { item ->
+                AppFilletTextButton(
+                    text = item.sourceName,
+                    onClick = { onLoginClick(item) },
+                )
+            }
+        }
     }
 }
 

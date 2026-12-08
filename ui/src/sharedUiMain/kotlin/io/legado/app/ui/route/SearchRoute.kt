@@ -24,6 +24,7 @@ import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isRss
 import io.legado.app.help.book.isVideo
 import io.legado.app.help.config.AppConfigProviders
+import io.legado.app.help.showSourceLogin
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.book.search.SearchNavCallbacks
 import io.legado.app.ui.book.search.SearchScopeDialog
@@ -198,6 +199,11 @@ fun SearchRoute(
 
             override fun onShowAppLog() {
                 showAppLog = true
+            }
+
+            override fun onLoginSource(sourceUrl: String, source: BookSource?) {
+                viewModel.onStartSourceLogin(sourceUrl, source)
+                showSourceLogin(sourceUrl, source)
             }
 
             override fun onClearHistory() {

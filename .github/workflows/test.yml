@@ -128,7 +128,7 @@ jobs:
       - name: Generate Release Notes
         run: |
           echo "## 更新日志" > RELEASE_NOTES.md
-          if [ "${{ github.ref_name }}" != "master" ]; then
+          if [ "${{ github.ref_name }}" != "main" ] && [ "${{ github.ref_name }}" != "master" ]; then
             echo "⚠️ **注意：当前分支为 ${{ github.ref_name }}，包含实验性功能，可能有破坏性变更。**" >> RELEASE_NOTES.md
             echo "" >> RELEASE_NOTES.md
           fi
@@ -231,7 +231,7 @@ jobs:
           bot_token: ${{ secrets.BOT_TOKEN }}
           context: |
             #阅读 #Legado #Beta ${{ env.VERSION }} (原包名)
-            ${{ github.ref_name != 'master' && format('⚠️ 实验性分支: {0}', github.ref_name) || '' }}
+            ${{ github.ref_name != 'main' && github.ref_name != 'master' && format('⚠️ 实验性分支: {0}', github.ref_name) || '' }}
           path: apk/*.apk
           method: sendFile
 
@@ -277,7 +277,7 @@ jobs:
           bot_token: ${{ secrets.BOT_TOKEN }}
           context: |
             #阅读 #Legado #Beta ${{ env.VERSION }} (共存)
-            ${{ github.ref_name != 'master' && format('⚠️ 实验性分支: {0}', github.ref_name) || '' }}
+            ${{ github.ref_name != 'main' && github.ref_name != 'master' && format('⚠️ 实验性分支: {0}', github.ref_name) || '' }}
           path: apk/*releaseA*.apk
           method: sendFile
 

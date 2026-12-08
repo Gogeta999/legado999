@@ -1859,4 +1859,11 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="dialog_preview_group_dialog">对话框</string>
     <string name="dialog_preview_group_sheet">底部弹层</string>
     <string name="dialog_preview_group_base">基础形制</string>
+    <string name="auto_disable_search_failed_source_title">搜索失败自动禁用书源</string>
+    <string name="auto_disable_search_failed_source_summary">连续搜索失败 2 次后自动禁用并加入「搜索失败」分组（带断网保护，需要登录的书源不会自动关闭）</string>
+    <string name="search_login_required_banner_title">以下书源需要登录（点击去登录）</string>
+    <string name="search_login_required_dismiss">忽略</string>
+    <string name="search_login_required_no_config">%1$s 需要登录，但该书源未配置登录地址</string>
+    <string name="search_auto_disabled_sources_toast">已自动禁用搜索失败书源：%1$s（已加入「%2$s」分组）</string>
+    <string name="search_offline_protected_toast">当前网络异常，已触发断网保护（未自动禁用书源）</string>
 </resources>

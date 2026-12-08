@@ -15,6 +15,10 @@ import io.legado.app.help.source.SourceVerificationHelpShared.verificationLock
 import io.legado.app.help.source.SourceVerificationHelpShared.waitTime
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -175,11 +179,19 @@ object SourceVerificationHelpShared {
         CacheManager.delete(key)
     }
 
+    /** 登录界面关闭事件流 (携带 sourceKey)，供搜索页等界面在用户登录完成后自动重搜。 */
+    private val _loginFinishedEvents = MutableSharedFlow<String>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val loginFinishedEvents: SharedFlow<String> = _loginFinishedEvents.asSharedFlow()
+
     /** 登录界面关闭时唤醒等待的 JS 线程 (无等待方时只写标记, 由下次 [prepareLoginWait] 清掉)。 */
     fun notifyLoginFinished(sourceKey: String) {
         val key = getLoginFinishedKey(sourceKey)
         CacheManager.putMemory(key, "1")
         unparkThread(IntentData.get<Any?>(key))
+        _loginFinishedEvents.tryEmit(sourceKey)
     }
 
     /**

@@ -1130,4 +1130,11 @@
     <string name="dialog_preview_group_dialog">對話框</string>
     <string name="dialog_preview_group_sheet">底部彈層</string>
     <string name="dialog_preview_group_base">基礎形制</string>
+    <string name="auto_disable_search_failed_source_title">搜尋失敗自動停用書源</string>
+    <string name="auto_disable_search_failed_source_summary">連續搜尋失敗 2 次後自動停用並加入「搜索失败」分組（帶斷網保護，需要登入的書源不會自動關閉）</string>
+    <string name="search_login_required_banner_title">以下書源需要登入（點擊去登入）</string>
+    <string name="search_login_required_dismiss">忽略</string>
+    <string name="search_login_required_no_config">%1$s 需要登入，但該書源未設定登入網址</string>
+    <string name="search_auto_disabled_sources_toast">已自動停用搜尋失敗書源：%1$s（已加入「%2$s」分組）</string>
+    <string name="search_offline_protected_toast">目前網絡異常，已觸發斷網保護（未自動停用書源）</string>
 </resources>

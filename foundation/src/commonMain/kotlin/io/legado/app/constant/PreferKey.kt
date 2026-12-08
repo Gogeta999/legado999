@@ -26,6 +26,7 @@ object PreferKey {
     const val clickActionBR = "clickActionBottomRight"
     const val hideNavigationBar = "hideNavigationBar"
     const val precisionSearch = "precisionSearch"
+    const val autoDisableSearchFailedSource = "autoDisableSearchFailedSource"
     // 搜索范围 / 搜索分组: AppConfig 中直接用字符串字面量, 这里补常量供 Desktop 端使用
     const val searchScope = "searchScope"
     const val searchGroup = "searchGroup"

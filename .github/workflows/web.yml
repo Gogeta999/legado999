@@ -3,6 +3,7 @@ name: Build Web
 on:
   push:
     branches:
+      - main
       - master
     paths:
       - '**/modules/web/**'

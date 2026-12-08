@@ -2,16 +2,20 @@ package io.legado.app.ui.book.search
 
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
+import io.legado.app.constant.PreferKey
 import io.legado.app.data.AppDbProviders
 import io.legado.app.data.entities.BaseBook
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.entities.SearchKeyword
+import io.legado.app.data.entities.isVirtualPluginSource
 import io.legado.app.help.book.BookFilter
 import io.legado.app.help.book.incrementalFilter
 import io.legado.app.help.config.AppConfigProviders
+import io.legado.app.help.config.PreferenceProviders
 import io.legado.app.help.coroutine.IoDispatcher
+import io.legado.app.help.source.SourceVerificationHelpShared
 import io.legado.app.help.toast.Toasters
 import io.legado.app.ui.compose.platform.syncGetString
 import io.legado.app.model.analyzeRule.AnalyzeRuleCore
@@ -19,14 +23,17 @@ import io.legado.app.model.webBook.ExploreOption
 import io.legado.app.model.webBook.ExploreOptionSelection
 import io.legado.app.model.webBook.ExploreOptionUiState
 import io.legado.app.model.webBook.PluginFilterSession
+import io.legado.app.model.webBook.SearchErrorKind
 import io.legado.app.model.webBook.SearchModel
 import io.legado.app.model.webBook.SearchRequest
 import io.legado.app.model.webBook.SourceSearchGroup
+import io.legado.app.model.webBook.classifySearchError
 import io.legado.app.model.webBook.mergeExploreOptionDefinitions
 import io.legado.app.model.webBook.pluginFilterSessionOf
 import io.legado.app.ui.root.screenModelScope
 import io.legado.app.utils.concurrent.newConcurrentMap
 import io.legado.app.utils.concurrent.newConcurrentSet
+import io.legado.app.utils.isNetworkAvailable
 import io.legado.app.utils.systemCurrentTimeMillis
 import io.legado.app.utils.throttleLatest
 import kotlinx.atomicfu.atomic
@@ -37,6 +44,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -64,6 +72,20 @@ import kotlinx.coroutines.withContext
 
 /** 搜索标签: 显示名 + 传给搜索 URL 的值 (值原样保留, 含 null)。 */
 data class SearchTagItem(val display: String, val value: String?)
+
+/** 搜索页登录提示条中的单项书源信息。 */
+data class SearchLoginPromptItem(
+    val sourceUrl: String,
+    val sourceName: String,
+    val source: BookSource?,
+    val canOpenLogin: Boolean,
+)
+
+/** 单轮搜索内各源成功/失败记录 (在 resultLock 下读写)。 */
+private class RoundHealthState(val round: SearchRequest) {
+    val succeededUrls = HashSet<String>()
+    val pendingFailures = LinkedHashMap<String, RecordedSourceFailure>()
+}
 
 /** 标签建议输入: 文本、范围快照字符串、帮助区可见性。 */
 private data class TagQuery(val text: String, val scope: String, val helpVisible: Boolean)
@@ -425,6 +447,17 @@ class SearchViewModel {
     /** precisionSearch 当前态 (UI 显示用, 切换由宿主写回 PreferenceStore)。 */
     val precisionSearch = MutableStateFlow(AppConfigProviders.get().precisionSearch)
 
+    /** 本轮连续触发「需要登录」达到阈值的书源列表 (驱动搜索页顶部可点击登录提示条)。 */
+    private val _loginRequiredSources = MutableStateFlow<List<SearchLoginPromptItem>>(emptyList())
+    val loginRequiredSources: StateFlow<List<SearchLoginPromptItem>> =
+        _loginRequiredSources.asStateFlow()
+
+    /** 用户通过提示条打开了登录界面的源 URL: 登录界面关闭后自动清计数并重搜该源。 */
+    private val pendingLoginUrls = newConcurrentSet<String>()
+
+    /** 当前搜索轮次的成功/失败记录 (在 resultLock 下维护)。 */
+    private var roundHealthState: RoundHealthState? = null
+
     // ---- 内部 ----
 
     private var searchCommandJob: Job? = null
@@ -466,10 +499,12 @@ class SearchViewModel {
         }
 
         override fun onSearchFinish(request: SearchRequest, isEmpty: Boolean, hasMore: Boolean) {
+            var shouldSettle = false
             withCurrentRound(request) {
                 _hasMore.value = hasMore
                 _isSearching.value = false
                 _searchFinishEmpty.tryEmit(isEmpty)
+                shouldSettle = true
                 if (filteredCount > 0) {
                     runCatching {
                         Toasters.get().toast(
@@ -477,6 +512,9 @@ class SearchViewModel {
                         )
                     }
                 }
+            }
+            if (shouldSettle) {
+                settleRoundHealth(request, roundCompleted = true)
             }
         }
 
@@ -519,9 +557,48 @@ class SearchViewModel {
             }
         }
 
-        override fun onSearchSourceError(request: SearchRequest, sourceUrl: String, error: Throwable) {
+        override fun onSearchSourceSuccess(request: SearchRequest, sourceUrl: String) {
+            var isCurrent = false
+            var sourceToClean: BookSource? = null
             withCurrentRound(request) {
-                runCatching { Toasters.get().toast(error.message ?: "书源搜索出错") }
+                isCurrent = true
+                val health = roundHealthState?.takeIf { it.round === request }
+                    ?: RoundHealthState(request).also { roundHealthState = it }
+                health.succeededUrls.add(sourceUrl)
+                health.pendingFailures.remove(sourceUrl)
+                sourceToClean = _searchSources.value.firstOrNull { it.bookSourceUrl == sourceUrl }
+            }
+            if (!isCurrent) return
+            SearchSourceHealthTracker.recordSuccess(sourceUrl)
+            _loginRequiredSources.update { list ->
+                if (list.any { it.sourceUrl == sourceUrl }) list.filterNot { it.sourceUrl == sourceUrl }
+                else list
+            }
+            if (sourceToClean?.hasGroup(SearchSourceHealthTracker.SEARCH_FAILED_GROUP) == true) {
+                clearSearchFailedMark(sourceUrl)
+            }
+        }
+
+        override fun onSearchSourceError(request: SearchRequest, sourceUrl: String, error: Throwable) {
+            var singleSourceToast: String? = null
+            withCurrentRound(request) {
+                val source = _searchSources.value.firstOrNull { it.bookSourceUrl == sourceUrl }
+                val kind = classifySearchError(source, error)
+                if (kind == SearchErrorKind.IGNORED) return@withCurrentRound
+                val health = roundHealthState?.takeIf { it.round === request }
+                    ?: RoundHealthState(request).also { roundHealthState = it }
+                health.pendingFailures[sourceUrl] = RecordedSourceFailure(
+                    sourceUrl = sourceUrl,
+                    source = source,
+                    error = error,
+                    kind = kind,
+                )
+                if (kind != SearchErrorKind.LOGIN_REQUIRED && _searchSources.value.size <= 1) {
+                    singleSourceToast = error.message ?: "书源搜索出错"
+                }
+            }
+            singleSourceToast?.let { msg ->
+                runCatching { Toasters.get().toast(msg) }
             }
         }
 
@@ -544,6 +621,21 @@ class SearchViewModel {
     init {
         // 每源完成就全量发射一次: 500ms 一拍进 UI, 避免搜索期间列表高频整体重组
         restartSearchBooksCollector()
+
+        // 监听书源登录界面关闭: 若是从本页提示条进入的登录, 清零计数并自动重搜该源
+        scope.launch {
+            SourceVerificationHelpShared.loginFinishedEvents.collect { sourceUrl ->
+                if (pendingLoginUrls.remove(sourceUrl)) {
+                    SearchSourceHealthTracker.resetSource(sourceUrl)
+                    _loginRequiredSources.update { list ->
+                        list.filterNot { it.sourceUrl == sourceUrl }
+                    }
+                    if (currentRound.value != null) {
+                        searchModel.restartSource(sourceUrl)
+                    }
+                }
+            }
+        }
 
         // 订阅书架书籍 key, 用于 isInBookShelf 判断 (对齐原 init { execute { ... } })
         scope.launch {
@@ -749,8 +841,10 @@ class SearchViewModel {
 
     /** 切换搜索范围: 作废当前轮次与已有结果, 避免新范围沿用旧源旧标签。 */
     private fun resetTagState() {
+        currentRound.value?.let { settleRoundHealth(it, roundCompleted = false) }
         currentRound.value = null
         synchronized(resultLock) {
+            roundHealthState = null
             _searchBooks.tryEmit(emptyList())
             _searchGroups.tryEmit(emptyList())
             _isSearching.value = false
@@ -758,6 +852,7 @@ class SearchViewModel {
             _tagSuggestions.value = emptyList()
             tagQuery.value = TagQuery("", "", false)
         }
+        _loginRequiredSources.value = emptyList()
         searchCommandJob?.cancel()
         searchModel.cancelSearch()
         _selectedTags.value = emptyList()
@@ -847,14 +942,17 @@ class SearchViewModel {
             }
             return
         }
+        currentRound.value?.let { settleRoundHealth(it, roundCompleted = false) }
         val round = SearchRequest(key, tagValues, SearchScope(searchScope.toString()), tagNames)
         currentRound.value = round
         synchronized(resultLock) {
+            roundHealthState = RoundHealthState(round)
             _searchBooks.tryEmit(emptyList())
             _searchGroups.tryEmit(emptyList())
             _isSearching.value = true
             _hasMore.value = true
         }
+        _loginRequiredSources.value = emptyList()
         searchCommandJob?.cancel()
         searchModel.cancelSearch()
         restartSearchBooksCollector()
@@ -869,10 +967,139 @@ class SearchViewModel {
 
     /** 停止搜索。 */
     fun stop() {
+        val round = currentRound.value
+        if (round != null) settleRoundHealth(round, roundCompleted = false)
         searchCommandJob?.cancel()
         searchModel.cancelSearch()
-        val round = currentRound.value
         if (round != null) withCurrentRound(round) { _isSearching.value = false }
+    }
+
+    // ---- 书源登录提示与失败自动关闭 ----
+
+    /** 标记即将打开指定书源的登录界面 (供登录完成后自动重搜该源)。 */
+    fun onStartSourceLogin(sourceUrl: String, source: BookSource?) {
+        if (source?.isVirtualPluginSource() == true) {
+            // 插件虚拟源打开的是扩展设置对话框, 不会发 notifyLoginFinished; 点击后收起当前提示即可
+            SearchSourceHealthTracker.resetSource(sourceUrl)
+            _loginRequiredSources.update { list -> list.filterNot { it.sourceUrl == sourceUrl } }
+        } else {
+            pendingLoginUrls.add(sourceUrl)
+        }
+    }
+
+    /** 关闭当前所有登录提示。 */
+    fun dismissLoginPrompts() {
+        _loginRequiredSources.value = emptyList()
+    }
+
+    /** 结算指定轮次尚未结算的失败记录 (同一批失败只会结算一次)。 */
+    private fun settleRoundHealth(round: SearchRequest, roundCompleted: Boolean) {
+        val failures: List<RecordedSourceFailure>
+        val succeededCount: Int
+        val totalSources: Int
+        synchronized(resultLock) {
+            val health = roundHealthState
+            if (health == null || health.round !== round || health.pendingFailures.isEmpty()) {
+                return
+            }
+            failures = health.pendingFailures.values.toList()
+            health.pendingFailures.clear()
+            succeededCount = health.succeededUrls.size
+            totalSources = maxOf(_searchSources.value.size, succeededCount + failures.size)
+        }
+
+        val autoDisableEnabled = runCatching {
+            PreferenceProviders.get().getBoolean(PreferKey.autoDisableSearchFailedSource, true)
+        }.getOrDefault(true)
+        val networkAvailable = runCatching { isNetworkAvailable() }.getOrDefault(true)
+
+        val settlement = SearchSourceHealthTracker.settleRound(
+            totalSources = totalSources,
+            succeededCount = succeededCount,
+            failures = failures,
+            roundCompleted = roundCompleted,
+            networkAvailable = networkAvailable,
+            autoDisableEnabled = autoDisableEnabled,
+        )
+
+        if (settlement.promptLogin.isNotEmpty() && currentRound.value === round) {
+            _loginRequiredSources.update { existing ->
+                val map = LinkedHashMap<String, SearchLoginPromptItem>(existing.size + settlement.promptLogin.size)
+                existing.forEach { map[it.sourceUrl] = it }
+                settlement.promptLogin.forEach { failure ->
+                    val src = failure.source
+                    map[failure.sourceUrl] = SearchLoginPromptItem(
+                        sourceUrl = failure.sourceUrl,
+                        sourceName = src?.bookSourceName?.takeIf { it.isNotBlank() } ?: failure.sourceUrl,
+                        source = src,
+                        canOpenLogin = src?.hasLogin() == true,
+                    )
+                }
+                map.values.toList()
+            }
+        }
+
+        if (settlement.toDisable.isNotEmpty()) {
+            disableFailedSources(settlement.toDisable)
+        } else if (settlement.offlineProtected && roundCompleted && autoDisableEnabled) {
+            runCatching {
+                Toasters.get().toast(syncGetString("search_offline_protected_toast"))
+            }
+        }
+    }
+
+    /** 将连续搜索失败达到阈值的书源禁用并追加到「搜索失败」分组。 */
+    private fun disableFailedSources(failures: List<RecordedSourceFailure>) {
+        scope.launch(IoDispatcher) {
+            withContext(NonCancellable) {
+                val dao = AppDbProviders.get().bookSourceDao
+                val disabledNames = ArrayList<String>()
+                for (failure in failures) {
+                    runCatching {
+                        val latest = dao.getBookSource(failure.sourceUrl) ?: return@runCatching
+                        if (!latest.enabled) return@runCatching
+                        latest.enabled = false
+                        latest.addGroup(SearchSourceHealthTracker.SEARCH_FAILED_GROUP)
+                        latest.addErrorComment(failure.error)
+                        dao.update(latest)
+                        disabledNames.add(latest.bookSourceName.ifBlank { latest.bookSourceUrl })
+                    }.onFailure { e ->
+                        AppLog.put("自动禁用搜索失败书源出错: ${failure.sourceUrl}", e)
+                    }
+                }
+                if (disabledNames.isNotEmpty()) {
+                    val preview = if (disabledNames.size <= 3) {
+                        disabledNames.joinToString("、")
+                    } else {
+                        "${disabledNames.take(3).joinToString("、")} 等 ${disabledNames.size} 个"
+                    }
+                    runCatching {
+                        Toasters.get().toast(
+                            syncGetString(
+                                "search_auto_disabled_sources_toast",
+                                preview,
+                                SearchSourceHealthTracker.SEARCH_FAILED_GROUP,
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** 书源恢复正常搜索后，顺手移除此前自动打上的「搜索失败」分组与错误注释。 */
+    private fun clearSearchFailedMark(sourceUrl: String) {
+        scope.launch(IoDispatcher) {
+            runCatching {
+                val dao = AppDbProviders.get().bookSourceDao
+                val latest = dao.getBookSource(sourceUrl) ?: return@runCatching
+                if (latest.hasGroup(SearchSourceHealthTracker.SEARCH_FAILED_GROUP)) {
+                    latest.removeGroup(SearchSourceHealthTracker.SEARCH_FAILED_GROUP)
+                    latest.removeErrorComment()
+                    dao.update(latest)
+                }
+            }
+        }
     }
 
     /** 暂停搜索 (生命周期 onPause)。 */
