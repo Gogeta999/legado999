@@ -19,7 +19,7 @@ Desktop (Windows / macOS / Linux), and iOS.
 >
 > **Personal customizations**: standalone package ID (`legado999.reader`), custom default app icon, auto-disable & grouping for repeatedly failing search sources (with offline protection) plus login prompts, and locale switching fixes.
 
-[![](https://img.shields.io/badge/-Contents:-696969.svg)](#contents) [![](https://img.shields.io/badge/-Platform-F5F5F5.svg)](#Platform-) [![](https://img.shields.io/badge/-Function-F5F5F5.svg)](#Function-) [![](https://img.shields.io/badge/-Download-F5F5F5.svg)](#Download-) [![](https://img.shields.io/badge/-Community-F5F5F5.svg)](#Community-) [![](https://img.shields.io/badge/-API-F5F5F5.svg)](#API-) [![](https://img.shields.io/badge/-Other-F5F5F5.svg)](#Other-) [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-) [![](https://img.shields.io/badge/-Interface-F5F5F5.svg)](#Interface-)
+[![](https://img.shields.io/badge/-Contents:-696969.svg)](#contents) [![](https://img.shields.io/badge/-Platform-F5F5F5.svg)](#Platform-) [![](https://img.shields.io/badge/-Function-F5F5F5.svg)](#Function-) [![](https://img.shields.io/badge/-Download-F5F5F5.svg)](#Download-) [![](https://img.shields.io/badge/-API-F5F5F5.svg)](#API-) [![](https://img.shields.io/badge/-Other-F5F5F5.svg)](#Other-) [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-) [![](https://img.shields.io/badge/-Interface-F5F5F5.svg)](#Interface-)
 
 >New user?
 >
@@ -73,16 +73,6 @@ platforms:
 
 * KMP fork: [huajideshutiao/legado](https://github.com/huajideshutiao/legado)
 * Original project: [gedoor/legado](https://github.com/gedoor/legado)
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
-</a>
-
-# Community [![](https://img.shields.io/badge/-Community-F5F5F5.svg)](#Community-)
-
-#### Telegram
-
-[![Telegram-group](https://img.shields.io/badge/Telegram-group-blue)](https://t.me/+mT22ceIeiSllM2U1)
 
 <a href="#readme">
     <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
