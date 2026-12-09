@@ -11,7 +11,7 @@ import io.legado.app.utils.KS_JSON
  */
 object ReadConfigDefaults {
 
-    /** 默认样式主题列表 (6 个: Kami + 预设 1..5)，内置常量是唯一来源。 */
+    /** 默认样式主题列表 (7 个: Kami + Yohaku 余白 + 预设 1..5)，内置常量是唯一来源。 */
     val readConfigs: List<ReadStyleConfig> by lazy {
         KS_JSON.decodeFromString<List<ReadStyleConfig>>(DEFAULT_READ_CONFIG_JSON).also {
             require(it.isNotEmpty()) { "Default read style configuration is empty" }
@@ -25,17 +25,46 @@ object ReadConfigDefaults {
     /**
      * 字段集合与原版 `app/src/main/assets/defaultData/readConfig.json` 一致。
      *
-     * 首项「Kami」已内聚为 [ReadStyleConfig] 的字段默认值，故只保留 `name`：
-     * 原版在字段默认值与此 JSON 各存一套排版参数，而真正生效的始终是本首项，
-     * 字面默认值只在兜底路径（配置文件损坍 / 解码失败 / `resetAll` 补齐）露出来，
-     * 两套不一致就是缺陷。其余字段与默认值重合即冗余，不再重写。
-     *
+     * 首项「Kami」已内聚为 [ReadStyleConfig] 的字段默认值，故只保留 `name`；
+     * 次项「Yohaku 余白」提供纯暖纸/暖炭与宽裕行段留白的余白排版方案；
      * 预设 1..5 只换配色（背景 / 文字色 / 状态栏图标明暗），排版参数全部继承默认值。
      */
     private const val DEFAULT_READ_CONFIG_JSON = """
 [
   {
     "name": "Kami"
+  },
+  {
+    "name": "Yohaku 余白",
+    "bgStr": "#FAF9F5",
+    "bgStrNight": "#18181A",
+    "textColor": "#24231F",
+    "textColorNight": "#D0CEC6",
+    "bgType": 0,
+    "bgTypeNight": 0,
+    "darkStatusIcon": true,
+    "darkStatusIconNight": false,
+    "textSize": 18,
+    "letterSpacing": 0.02,
+    "lineSpacingExtra": 14,
+    "paragraphSpacing": 8,
+    "titleSize": 4,
+    "titleTopSpacing": 8,
+    "titleBottomSpacing": 12,
+    "paddingLeft": 20,
+    "paddingRight": 20,
+    "paddingTop": 8,
+    "paddingBottom": 8,
+    "headerPaddingLeft": 20,
+    "headerPaddingRight": 20,
+    "headerPaddingTop": 4,
+    "footerPaddingLeft": 20,
+    "footerPaddingRight": 20,
+    "footerPaddingTop": 6,
+    "footerPaddingBottom": 8,
+    "showHeaderLine": false,
+    "showFooterLine": false,
+    "tipColor": 0
   },
   {
     "name": "预设1",
