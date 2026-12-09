@@ -59,11 +59,11 @@ object SearchSourceHealthTracker {
         loadedFromPrefs = true
         runCatching {
             val prefs = PreferenceProviders.get()
-            decodeStringMapOrNull(prefs.getString(PREF_FAIL_COUNTS_KEY, null))?.forEach { (url, v) ->
+            decodeStringMapOrNull(prefs.getStringOrNull(PREF_FAIL_COUNTS_KEY))?.forEach { (url, v) ->
                 val count = v.toIntOrNull()
                 if (count != null && count > 0) consecutiveFailures[url] = count
             }
-            decodeStringMapOrNull(prefs.getString(PREF_LOGIN_COUNTS_KEY, null))?.forEach { (url, v) ->
+            decodeStringMapOrNull(prefs.getStringOrNull(PREF_LOGIN_COUNTS_KEY))?.forEach { (url, v) ->
                 val count = v.toIntOrNull()
                 if (count != null && count > 0) consecutiveLoginRequired[url] = count
             }

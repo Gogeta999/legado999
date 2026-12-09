@@ -28,7 +28,8 @@ updates:
     schedule:
       interval: "monthly"
     registries: "*"
-    open-pull-requests-limit: 5
+    # 设为 0 关闭日常版本升级 PR, 仅保留 GitHub Dependabot 安全漏洞更新 (配合仓库 Security 规则按 Critical 过滤)
+    open-pull-requests-limit: 0
     groups:
       kotlin_KSP:
         patterns:
@@ -67,9 +68,11 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 2
+    # 仅保留安全更新，关闭日常版本升级 PR
+    open-pull-requests-limit: 0
   - package-ecosystem: npm
     directory: "modules/web"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 3
+    # 仅保留安全更新，关闭日常版本升级 PR
+    open-pull-requests-limit: 0
