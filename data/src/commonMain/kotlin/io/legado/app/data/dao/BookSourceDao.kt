@@ -287,6 +287,12 @@ fun flowSearch(searchKey: String, enabled: Boolean? = null): Flow<List<BookSourc
 
     suspend fun allEnabledGroups(): List<String> = dealGroups(allEnabledGroupsUnProcessed())
 
+    @Query(
+        """select bookSourceUrl, bookSourceComment from book_sources
+        where bookSourceComment like '// Error:%'"""
+    )
+    fun flowErrorComments(): Flow<List<BookSourceErrorComment>>
+
     suspend fun flowGroups(): Flow<List<String>> {
         return flowGroupsUnProcessed().map { list ->
             dealGroups(list)
@@ -305,3 +311,9 @@ fun flowSearch(searchKey: String, enabled: Boolean? = null): Flow<List<BookSourc
         }.flowOn(IoDispatcher)
     }
 }
+
+/** 书源错误注释轻量投影: 仅查询以 `// Error:` 开头的失败书源，无需改动 `book_sources_part` 视图结构。 */
+data class BookSourceErrorComment(
+    val bookSourceUrl: String,
+    val bookSourceComment: String?,
+)

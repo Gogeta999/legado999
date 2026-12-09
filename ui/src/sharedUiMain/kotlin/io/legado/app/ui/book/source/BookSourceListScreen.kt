@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.sp
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.help.image.BookImageLoaders
 import io.legado.app.model.Debug
+import io.legado.app.ui.compose.component.AlertButton
+import io.legado.app.ui.compose.component.AppAlertDialog
 import io.legado.app.ui.compose.component.AppCheckbox
 import io.legado.app.ui.compose.component.AppDropdownMenu
 import io.legado.app.ui.compose.component.AppMenuCheckbox
@@ -89,6 +91,7 @@ import legado.ui.generated.resources.menu_action_group
 import legado.ui.generated.resources.more_menu
 import legado.ui.generated.resources.need_login
 import legado.ui.generated.resources.no_group
+import legado.ui.generated.resources.ok
 import legado.ui.generated.resources.search
 import legado.ui.generated.resources.search_book_source
 import legado.ui.generated.resources.show_source_icon
@@ -140,6 +143,7 @@ fun BookSourceListScreen(
     listModifier: Modifier = Modifier,
 ) {
     val checkState by Debug.checkState.collectAsState()
+    var viewingErrorItem by remember { mutableStateOf<Pair<BookSourcePart, String>?>(null) }
     // 按域名分组时各 host 组首项 url 集合 (分组标题项由骨架插到这些项之前), 避免 item 内 O(n) 回查
     val headerUrls = remember(state.sources, state.groupSourcesByDomain) {
         if (!state.groupSourcesByDomain) emptySet()
@@ -237,6 +241,7 @@ fun BookSourceListScreen(
             }
         },
     ) { item ->
+        val errorMsg = state.errorComments[item.bookSourceUrl].orEmpty()
         BookSourceItem(
             sort = state.sort,
             callbacks = callbacks,
@@ -248,6 +253,19 @@ fun BookSourceListScreen(
             canDrag = canDrag,
             debugMsg = checkState.messages[item.bookSourceUrl].orEmpty(),
             isChecking = checkState.isChecking,
+            errorMsg = errorMsg,
+            onShowError = { viewingErrorItem = item to errorMsg },
+        )
+    }
+    viewingErrorItem?.let { (source, errorMsg) ->
+        AppAlertDialog(
+            onDismissRequest = { viewingErrorItem = null },
+            title = source.bookSourceName.ifBlank { source.bookSourceUrl },
+            message = errorMsg,
+            neutralButton = AlertButton(text = stringResource(Res.string.edit)) {
+                callbacks.onEdit(source)
+            },
+            okButton = AlertButton(text = stringResource(Res.string.ok)),
         )
     }
 }
@@ -273,6 +291,8 @@ data class BookSourceListState(
     val groupSourcesByDomain: Boolean = false,
     /** 行首图标位是否显示; 关闭时整格不渲染 (列表回到无图标的紧凑形态), 也不发起图片加载。 */
     val showSourceIcon: Boolean = ShowSourceIconDefault,
+    /** 失败书源错误原因映射 (bookSourceUrl → 清理后的 `// Error:` 报错文本), 显示在标题下方。 */
+    val errorComments: Map<String, String> = emptyMap(),
     val checkSourceMsg: String? = null,
     val checkSourceVisible: Boolean = false,
 )
@@ -454,6 +474,8 @@ private fun ReorderableCollectionItemScope.BookSourceItem(
     canDrag: Boolean,
     debugMsg: String,
     isChecking: Boolean,
+    errorMsg: String,
+    onShowError: () -> Unit,
 ) {
     val colors = AppTheme.colors
     var showMenu by remember { mutableStateOf(false) }
@@ -508,7 +530,7 @@ private fun ReorderableCollectionItemScope.BookSourceItem(
                 )
                 Spacer(Modifier.width(DesignTokens.spacingDefault))
             }
-            Box(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f)) {
                 Text(
                     text = item.getDisPlayNameGroup(),
                     color = colors.primaryText,
@@ -516,6 +538,19 @@ private fun ReorderableCollectionItemScope.BookSourceItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (errorMsg.isNotEmpty()) {
+                    Text(
+                        text = errorMsg,
+                        color = Color(0xFFE53935),
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onShowError)
+                            .padding(top = 2.dp),
+                    )
+                }
             }
             AppSwitch(
                 checked = item.enabled,

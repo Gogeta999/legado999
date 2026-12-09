@@ -1,7 +1,10 @@
 package io.legado.app.ui.book.search
 
 import io.legado.app.data.entities.BookSource
+import io.legado.app.help.config.PreferenceProviders
 import io.legado.app.model.webBook.SearchErrorKind
+import io.legado.app.utils.decodeStringMapOrNull
+import io.legado.app.utils.encodeStringMap
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
@@ -43,15 +46,61 @@ object SearchSourceHealthTracker {
     /** 连续检测到「需要登录」达到此次数后弹出登录提示。 */
     const val LOGIN_PROMPT_THRESHOLD = 2
 
+    private const val PREF_FAIL_COUNTS_KEY = "search_source_fail_counts_v1"
+    private const val PREF_LOGIN_COUNTS_KEY = "search_source_login_counts_v1"
+
     private val lock = SynchronizedObject()
+    private var loadedFromPrefs = false
     private val consecutiveFailures = HashMap<String, Int>()
     private val consecutiveLoginRequired = HashMap<String, Int>()
+
+    private fun ensureLoadedLocked() {
+        if (loadedFromPrefs) return
+        loadedFromPrefs = true
+        runCatching {
+            val prefs = PreferenceProviders.get()
+            decodeStringMapOrNull(prefs.getString(PREF_FAIL_COUNTS_KEY, null))?.forEach { (url, v) ->
+                val count = v.toIntOrNull()
+                if (count != null && count > 0) consecutiveFailures[url] = count
+            }
+            decodeStringMapOrNull(prefs.getString(PREF_LOGIN_COUNTS_KEY, null))?.forEach { (url, v) ->
+                val count = v.toIntOrNull()
+                if (count != null && count > 0) consecutiveLoginRequired[url] = count
+            }
+        }
+    }
+
+    private fun persistLocked() {
+        runCatching {
+            val prefs = PreferenceProviders.get()
+            if (consecutiveFailures.isEmpty()) {
+                prefs.putString(PREF_FAIL_COUNTS_KEY, null)
+            } else {
+                prefs.putString(
+                    PREF_FAIL_COUNTS_KEY,
+                    encodeStringMap(consecutiveFailures.mapValues { it.value.toString() }),
+                )
+            }
+            if (consecutiveLoginRequired.isEmpty()) {
+                prefs.putString(PREF_LOGIN_COUNTS_KEY, null)
+            } else {
+                prefs.putString(
+                    PREF_LOGIN_COUNTS_KEY,
+                    encodeStringMap(consecutiveLoginRequired.mapValues { it.value.toString() }),
+                )
+            }
+        }
+    }
 
     /** 记录某书源本次搜索成功，清零连续失败和登录计数。 */
     fun recordSuccess(sourceUrl: String) {
         synchronized(lock) {
-            consecutiveFailures.remove(sourceUrl)
-            consecutiveLoginRequired.remove(sourceUrl)
+            ensureLoadedLocked()
+            val removedFail = consecutiveFailures.remove(sourceUrl) != null
+            val removedLogin = consecutiveLoginRequired.remove(sourceUrl) != null
+            if (removedFail || removedLogin) {
+                persistLocked()
+            }
         }
     }
 
@@ -109,10 +158,13 @@ object SearchSourceHealthTracker {
         val toDisable = ArrayList<RecordedSourceFailure>()
 
         synchronized(lock) {
+            ensureLoadedLocked()
+            var changed = false
             for (failure in loginFailures) {
-                consecutiveFailures.remove(failure.sourceUrl)
+                if (consecutiveFailures.remove(failure.sourceUrl) != null) changed = true
                 val count = (consecutiveLoginRequired[failure.sourceUrl] ?: 0) + 1
                 consecutiveLoginRequired[failure.sourceUrl] = count
+                changed = true
                 if (count >= LOGIN_PROMPT_THRESHOLD) {
                     promptLogin.add(failure)
                 }
@@ -120,8 +172,9 @@ object SearchSourceHealthTracker {
 
             if (!offlineProtected && autoDisableEnabled) {
                 for (failure in nonLoginFailures) {
-                    consecutiveLoginRequired.remove(failure.sourceUrl)
+                    if (consecutiveLoginRequired.remove(failure.sourceUrl) != null) changed = true
                     val count = (consecutiveFailures[failure.sourceUrl] ?: 0) + 1
+                    changed = true
                     if (count >= FAILURE_DISABLE_THRESHOLD) {
                         // 达到禁用阈值后清零计数: 用户日后手动重新启用时重新从 0 计起
                         consecutiveFailures.remove(failure.sourceUrl)
@@ -130,6 +183,9 @@ object SearchSourceHealthTracker {
                         consecutiveFailures[failure.sourceUrl] = count
                     }
                 }
+            }
+            if (changed) {
+                persistLocked()
             }
         }
 

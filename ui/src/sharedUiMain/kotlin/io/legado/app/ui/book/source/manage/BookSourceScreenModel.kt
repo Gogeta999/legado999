@@ -59,6 +59,7 @@ class BookSourceScreenModel(
     private var sourceFlowJob: Job? = null
     private var groupsJob: Job? = null
     private var pluginsJob: Job? = null
+    private var errorCommentsJob: Job? = null
 
     // 域名缓存, 不随数据变化失效
     private val hostMap = hashMapOf<String, String>()
@@ -67,6 +68,7 @@ class BookSourceScreenModel(
         upBookSource(_state.value.searchKey)
         observeGroups()
         observePluginSources()
+        observeErrorComments()
     }
 
     fun getSourceHost(origin: String): String =
@@ -88,6 +90,36 @@ class BookSourceScreenModel(
                     _state.value = _state.value.copy(groups = groups)
                 }
         }
+    }
+
+    /** 订阅带 `// Error:` 前缀的失败书源错误原因, 直接展示在书源列表标题下方。 */
+    private fun observeErrorComments() {
+        errorCommentsJob?.cancel()
+        errorCommentsJob = scope.launch {
+            appDb.bookSourceDao.flowErrorComments()
+                .map { rows ->
+                    buildMap(rows.size) {
+                        for (row in rows) {
+                            extractErrorSummary(row.bookSourceComment)?.let { msg ->
+                                put(row.bookSourceUrl, msg)
+                            }
+                        }
+                    }
+                }
+                .catch { AppLog.put("书源界面获取错误注释出错", it) }
+                .flowOn(IoDispatcher)
+                .throttleLatest(500)
+                .collect { errorMap ->
+                    _state.value = _state.value.copy(errorComments = errorMap)
+                }
+        }
+    }
+
+    private fun extractErrorSummary(comment: String?): String? {
+        if (comment.isNullOrBlank()) return null
+        val block = comment.substringBefore("\n\n").trim()
+        if (!block.startsWith("// Error:")) return null
+        return block.removePrefix("// Error:").trim().takeIf { it.isNotEmpty() }
     }
 
     /**

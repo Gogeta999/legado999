@@ -39,6 +39,8 @@ import io.legado.app.utils.throttleLatest
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -993,10 +995,22 @@ class SearchViewModel {
     }
 
     /** 结算指定轮次尚未结算的失败记录 (同一批失败只会结算一次)。 */
-    private fun settleRoundHealth(round: SearchRequest, roundCompleted: Boolean) {
+    private fun settleRoundHealth(
+        round: SearchRequest,
+        roundCompleted: Boolean,
+        requireOnlineEvidence: Boolean = false,
+    ) {
         val (failures, succeededCount, totalSources) = synchronized(resultLock) {
             val health = roundHealthState
             if (health == null || health.round !== round || health.pendingFailures.isEmpty()) {
+                null
+            } else if (requireOnlineEvidence &&
+                health.succeededUrls.isEmpty() &&
+                health.pendingFailures.values.none {
+                    it.kind == SearchErrorKind.LOGIN_REQUIRED || it.kind == SearchErrorKind.SOURCE_FAILURE
+                }
+            ) {
+                // pause 场景下若尚无在线证据, 先保留 pendingFailures 待恢复或退出时再判, 不丢计数
                 null
             } else {
                 val pending = health.pendingFailures.values.toList()
@@ -1049,7 +1063,8 @@ class SearchViewModel {
 
     /** 将连续搜索失败达到阈值的书源禁用并追加到「搜索失败」分组。 */
     private fun disableFailedSources(failures: List<RecordedSourceFailure>) {
-        scope.launch(IoDispatcher) {
+        // 使用进程级持久化作用域: 用户离开搜索页触发 close() 取消页面 scope 时, 数据库更新与 Toast 不得被掐断
+        healthPersistScope.launch {
             withContext(NonCancellable) {
                 val dao = AppDbProviders.get().bookSourceDao
                 val disabledNames = ArrayList<String>()
@@ -1059,6 +1074,7 @@ class SearchViewModel {
                         if (!latest.enabled) return@runCatching
                         latest.enabled = false
                         latest.addGroup(SearchSourceHealthTracker.SEARCH_FAILED_GROUP)
+                        latest.removeErrorComment()
                         latest.addErrorComment(failure.error)
                         dao.update(latest)
                         disabledNames.add(latest.bookSourceName.ifBlank { latest.bookSourceUrl })
@@ -1088,7 +1104,7 @@ class SearchViewModel {
 
     /** 书源恢复正常搜索后，顺手移除此前自动打上的「搜索失败」分组与错误注释。 */
     private fun clearSearchFailedMark(sourceUrl: String) {
-        scope.launch(IoDispatcher) {
+        healthPersistScope.launch {
             runCatching {
                 val dao = AppDbProviders.get().bookSourceDao
                 val latest = dao.getBookSource(sourceUrl) ?: return@runCatching
@@ -1101,8 +1117,13 @@ class SearchViewModel {
         }
     }
 
-    /** 暂停搜索 (生命周期 onPause)。 */
-    fun pause() = searchModel.pause()
+    /** 暂停搜索 (生命周期 onPause): 已有在线证据时先结算已收集到的失败, 避免点进书籍后直接杀进程丢失计数。 */
+    fun pause() {
+        currentRound.value?.let {
+            settleRoundHealth(it, roundCompleted = false, requireOnlineEvidence = true)
+        }
+        searchModel.pause()
+    }
 
     /** 恢复搜索 (生命周期 onResume)。 */
     fun resume() = searchModel.resume()
@@ -1199,7 +1220,13 @@ class SearchViewModel {
 
     /** 释放资源 (Activity destroy / Composable onDispose)。 */
     fun close() {
+        currentRound.value?.let { settleRoundHealth(it, roundCompleted = false) }
         searchModel.close()
         scope.cancel()
+    }
+
+    companion object {
+        /** 独立于搜索页生命周期的持久化作用域, 防止退出搜索页时中断自动禁用书源的落库操作。 */
+        private val healthPersistScope = CoroutineScope(SupervisorJob() + IoDispatcher)
     }
 }

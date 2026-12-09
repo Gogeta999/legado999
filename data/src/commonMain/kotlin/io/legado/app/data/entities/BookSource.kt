@@ -325,8 +325,11 @@ data class BookSource(
     }
 
     fun addErrorComment(e: Throwable) {
+        val reason = e.message?.takeIf { it.isNotBlank() }
+            ?: e::class.simpleName
+            ?: e.toString()
         bookSourceComment =
-            "// Error: ${e.message}" + if (bookSourceComment.isNullOrBlank())
+            "// Error: $reason" + if (bookSourceComment.isNullOrBlank())
                 "" else "\n\n${bookSourceComment}"
     }
 
