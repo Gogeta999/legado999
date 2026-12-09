@@ -153,8 +153,8 @@ object AppTheme {
         val audioCoverAreaMaxWidth: Dp = 600.dp // 音频页并排封面区宽度上限 (宽度 = 容器宽 × 0.35,
         // 封顶 600dp, 用户拍板: 封面区比右侧面板更宽, 容纳 300dp 大封面)
 
-        // Yohaku 默认主色兜底: 梅 Ume (#C56473)，保留原字段名兼容全仓调用点
-        val arcoBlue6: Color = Color(0xFFC56473)
+        // Yohaku 默认主色兜底: 藤紫 Fuji (#8E75A8)，保留原字段名兼容全仓调用点
+        val arcoBlue6: Color = Color(0xFF8E75A8)
 
         // Yohaku 日本传统错误色: 蘇芳 Suoh (#A64953)，保留原字段名兼容全仓调用点
         val arcoDanger: Color = Color(0xFFA64953)

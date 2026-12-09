@@ -273,11 +273,11 @@ class FileThemeConfigProvider : ThemeConfigProvider {
 
     // internal: ThemeStoreProvider 的"从未应用过主题"兜底也读这一套, 避免各端再编一套硬编码色
     internal companion object {
-        // Yohaku（余白）默认色板：一抹梅红 #C56473 + 60% 暖度纸张与暖炭底色
-        val DAY_ACCENT = 0xFFC56473.toInt()
+        // Yohaku（余白）默认色板：藤紫 Fuji (浅 #8E75A8 / 深 #B69FD1) + 60% 暖度纸张与暖炭底色
+        val DAY_ACCENT = 0xFF8E75A8.toInt()
         val DAY_BG = 0xFFFAF9F5.toInt()
         val DAY_BBG = 0xFFF0EFEB.toInt()
-        val NIGHT_ACCENT = 0xFFC56473.toInt()
+        val NIGHT_ACCENT = 0xFFB69FD1.toInt()
         val NIGHT_BG = 0xFF18181A.toInt()
         val NIGHT_BBG = 0xFF24231F.toInt()
 
@@ -285,10 +285,10 @@ class FileThemeConfigProvider : ThemeConfigProvider {
         val WHITE = 0xFFFFFFFF.toInt()
         val BLACK = 0xFF000000.toInt()
 
-        const val DAY_ACCENT_HEX = "#ffc56473"
+        const val DAY_ACCENT_HEX = "#ff8e75a8"
         const val DAY_BG_HEX = "#fffaf9f5"
         const val DAY_BBG_HEX = "#fff0efeb"
-        const val NIGHT_ACCENT_HEX = "#ffc56473"
+        const val NIGHT_ACCENT_HEX = "#ffb69fd1"
         const val NIGHT_BG_HEX = "#ff18181a"
         const val NIGHT_BBG_HEX = "#ff24231f"
     }

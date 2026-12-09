@@ -1110,9 +1110,9 @@ fun GroupVideoItem(
         }
         Text(
             text = group.groupName,
-            color = colors.primaryText,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
+            color = colors.headingText,
+            fontSize = 13.5.sp,
+            fontWeight = DesignTokens.headingWeight,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = DesignTokens.spacingDefault),
@@ -1165,13 +1165,14 @@ fun ShelfExploreListItem(
                     Box(
                         Modifier
                             .size(8.dp)
-                            .background(ShelfInBookshelfDotColor, CircleShape),
+                            .background(colors.success, CircleShape),
                     )
                 }
                 Text(
                     text = book.name,
-                    color = colors.primaryText,
-                    fontSize = 16.sp,
+                    color = colors.headingText,
+                    fontWeight = DesignTokens.headingWeight,
+                    fontSize = 15.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier

@@ -29,8 +29,8 @@ internal fun resolvePaletteColor(key: String, isDark: Boolean): Color = when (ke
     "bg_divider_line" -> if (isDark) Color(0x1AFFFFFF) else Color(0x1A18181B)
     // 兼容 E-Ink / 常规分隔线
     "divider" -> if (isDark) Color(0x24FFFFFF) else Color(0x1F18181B)
-    // Yohaku 梅红 / 蘇芳点赞高亮
-    "review_voted" -> Color(0xFFC56473)
+    // Yohaku 藤紫点赞高亮
+    "review_voted" -> if (isDark) Color(0xFFB69FD1) else Color(0xFF8E75A8)
     // Yohaku Tier 1 (n-2): 卡片表面
     "background_card" -> if (isDark) Color(0xFF24231F) else Color(0xFFF0EFEB)
     // Yohaku Tier 2 (n-7): 次要文字

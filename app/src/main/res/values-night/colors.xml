@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Yohaku（余白）暗色默认：梅红 Ume #C56473 + 暖炭黑 #18181A -->
+    <!-- Yohaku（余白）暗色默认：藤紫 Fuji Dark #B69FD1 + 暖炭黑 #18181A -->
     <color name="primary">@color/arco_primary</color>
     <color name="primaryDark">@color/arco_primary_active</color>
     <color name="accent">@color/arco_primary</color>
@@ -11,8 +11,9 @@
 
     <!--statusBarBackground-->
 
-    <!-- ==================== Yohaku（余白）Dark 暖炭与梅红色板 ==================== -->
-    <color name="arco_primary">#FFC56473</color>
+    <!-- ==================== Yohaku（余白）Dark 暖炭与藤紫色板 ==================== -->
+    <color name="arco_primary">#FFB69FD1</color>
+    <color name="arco_primary_active">#FF9B82B8</color>
     <!-- 暖炭表面阶梯：paper #18181A / card n-2 #24231F / subtle n-3 #403F3A -->
     <color name="arco_fill_1">#FF18181A</color>
     <color name="arco_fill_2">#FF24231F</color>

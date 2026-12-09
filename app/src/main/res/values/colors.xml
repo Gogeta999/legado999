@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="arco_bg_page">#FFFAF9F5</color>
-    <!-- Yohaku（余白）浅色默认：梅红 Ume #C56473 + 60% 暖度纸张色 -->
+    <!-- Yohaku（余白）浅色默认：藤紫 Fuji #8E75A8 + 60% 暖度纸张色 -->
     <color name="primary">@color/arco_primary</color>
     <color name="primaryDark">@color/arco_primary_active</color>
     <color name="accent">@color/arco_primary</color>
@@ -25,10 +25,10 @@
 
     <!--DARK-->
 
-    <!-- ==================== Yohaku（余白）Light 暖灰与梅红色板 ==================== -->
-    <!-- 单一主色：梅 Ume -->
-    <color name="arco_primary">#FFC56473</color>
-    <color name="arco_primary_active">#FFA2525E</color>
+    <!-- ==================== Yohaku（余白）Light 暖灰与藤紫色板 ==================== -->
+    <!-- 单一主色：藤紫 Fuji -->
+    <color name="arco_primary">#FF8E75A8</color>
+    <color name="arco_primary_active">#FF755D8E</color>
     <!-- Tier 1 表面暖灰 n-1 / n-2 / n-3 -->
     <color name="arco_fill_1">#FFF9F8F5</color>
     <color name="arco_fill_2">#FFF0EFEB</color>

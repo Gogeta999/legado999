@@ -11,7 +11,7 @@ import io.legado.app.utils.KS_JSON
  */
 object ReadConfigDefaults {
 
-    /** 默认样式主题列表 (6 个: 微信读书 + 预设 1..5)，内置常量是唯一来源。 */
+    /** 默认样式主题列表 (6 个: Kami + 预设 1..5)，内置常量是唯一来源。 */
     val readConfigs: List<ReadStyleConfig> by lazy {
         KS_JSON.decodeFromString<List<ReadStyleConfig>>(DEFAULT_READ_CONFIG_JSON).also {
             require(it.isNotEmpty()) { "Default read style configuration is empty" }
@@ -25,7 +25,7 @@ object ReadConfigDefaults {
     /**
      * 字段集合与原版 `app/src/main/assets/defaultData/readConfig.json` 一致。
      *
-     * 首项「微信读书」已内聚为 [ReadStyleConfig] 的字段默认值，故只保留 `name`：
+     * 首项「Kami」已内聚为 [ReadStyleConfig] 的字段默认值，故只保留 `name`：
      * 原版在字段默认值与此 JSON 各存一套排版参数，而真正生效的始终是本首项，
      * 字面默认值只在兜底路径（配置文件损坍 / 解码失败 / `resetAll` 补齐）露出来，
      * 两套不一致就是缺陷。其余字段与默认值重合即冗余，不再重写。
@@ -35,7 +35,7 @@ object ReadConfigDefaults {
     private const val DEFAULT_READ_CONFIG_JSON = """
 [
   {
-    "name": "微信读书"
+    "name": "Kami"
   },
   {
     "name": "预设1",
