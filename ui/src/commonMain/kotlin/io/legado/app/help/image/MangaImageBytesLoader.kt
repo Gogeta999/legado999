@@ -35,7 +35,11 @@ object MangaImageBytesLoader {
         val chapter = BookChapter(url = imageUrl, bookUrl = book.bookUrl)
         val storage = BookImageStorageProviders.get()
         storage.getImagePath(book, chapter, imageUrl)?.let { path ->
-            FileUtilsCommon.readBytes(path)?.takeIf { it.isNotEmpty() }?.let { return it }
+            // 校验缓存字节是否为有效图片: 脏缓存 (例如 403/Cloudflare HTML 页) 落盘后不直接短路，
+            // 交由下方 BookImageDownloadShared.loadImageBytes 在按图锁内删脏重下
+            FileUtilsCommon.readBytes(path)
+                ?.takeIf { it.isNotEmpty() && storage.checkImageBytes(it) }
+                ?.let { return it }
         }
         if (book.isLocal) {
             val bookUrl = book.bookUrl

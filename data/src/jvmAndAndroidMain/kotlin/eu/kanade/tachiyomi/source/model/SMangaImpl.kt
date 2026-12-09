@@ -7,9 +7,10 @@ import kotlinx.serialization.json.JsonObject
 
 class SMangaImpl : SManga {
 
-    override lateinit var url: String
+    // 默认空串代替 lateinit, 避免 Release 包 R8 裁除 throwUninitializedPropertyAccessException 后返回 null
+    override var url: String = ""
 
-    override lateinit var title: String
+    override var title: String = ""
 
     override var thumbnail_url: String? = null
 

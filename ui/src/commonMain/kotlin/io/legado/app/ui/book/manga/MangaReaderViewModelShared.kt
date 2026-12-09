@@ -1458,9 +1458,11 @@ class MangaReaderViewModelShared(
                     // 计数与结果都归本次发起时捕获的实例, 旧轮次不污染换代后的新实例
                     preDownloader.markDownloaded(chapter.index)
                     contentLoadFinish(chapter, content, book, source, generation, lease)
-                }, error = {
+                }, error = { e ->
                     preDownloader.markFailed(chapter.index)
-                    contentLoadFinish(chapter, null, book, source, generation, lease)
+                    val detail = e.message?.takeIf { it.isNotBlank() }?.let { "加载内容失败\n$it" }
+                        ?: "加载内容失败"
+                    contentLoadFinish(chapter, null, book, source, generation, lease, errorMsg = detail)
                 }, cancel = {
                     contentLoadFinish(chapter, null, canceled = true, book = book, source = source, generation = generation, lease = lease)
                 })
@@ -1493,7 +1495,7 @@ class MangaReaderViewModelShared(
         book: Book,
         semaphore: Semaphore?,
         success: suspend (String) -> Unit = {},
-        error: suspend () -> Unit = {},
+        error: suspend (Throwable) -> Unit = {},
         cancel: suspend () -> Unit = {},
     ) {
         val nextChapterUrl = _chapterList.value.getOrNull(chapter.index + 1)?.url
@@ -1505,8 +1507,9 @@ class MangaReaderViewModelShared(
             WebBook.getContentAwait(bookSource, book, chapter, nextChapterUrl)
         }.onSuccess { content ->
             success.invoke(content)
-        }.onError {
-            error.invoke()
+        }.onError { e ->
+            AppLog.put("加载漫画正文出错 ${book.name} ${chapter.title}\n${e.message}", e)
+            error.invoke(e)
         }.onCancel {
             cancel.invoke()
         }.start()

@@ -10,6 +10,8 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.entities.VirtualPluginSourcePrefix
 import io.legado.app.help.image.PluginImageUrl
+import io.legado.app.utils.KS_JSON
+import kotlinx.serialization.json.JsonObject
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -28,6 +30,9 @@ import java.net.URLEncoder
 object MangaSourceMapper {
 
     const val SOURCE_URL_PREFIX = VirtualPluginSourcePrefix.TACHIYOMI
+
+    /** 保存在 BookChapter.variable 中的 lib1.6 SChapter.memo 键名。 */
+    private const val CHAPTER_MEMO_VAR_KEY = "_tachiyomi_memo"
 
     fun sourceUrlOf(sourceId: Long): String = "$SOURCE_URL_PREFIX$sourceId"
 
@@ -127,7 +132,23 @@ object MangaSourceMapper {
         title = name,
         index = index,
         tag = scanlator?.takeIf { it.isNotBlank() },
-    )
+    ).also { chapter ->
+        if (memo.isNotEmpty()) {
+            chapter.putVariable(
+                CHAPTER_MEMO_VAR_KEY,
+                KS_JSON.encodeToString(JsonObject.serializer(), memo),
+            )
+        }
+    }
+
+    /** 读取保存在 BookChapter.variable 中的 lib1.6 SChapter.memo (无或解析失败返回 null)。 */
+    fun chapterMemoOf(chapter: BookChapter): JsonObject? {
+        val raw = chapter.getVariable(CHAPTER_MEMO_VAR_KEY)
+        if (raw.isBlank()) return null
+        return runCatching {
+            KS_JSON.decodeFromString(JsonObject.serializer(), raw)
+        }.getOrNull()
+    }
 
     /**
      * Page 列表 → `<img src>` 正文 (漫画阅读器经 ChapterContentParserShared 提取进

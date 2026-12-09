@@ -7,9 +7,10 @@ import kotlinx.serialization.json.JsonObject
 
 class SEpisodeImpl : SEpisode {
 
-    override lateinit var url: String
+    // 默认空串代替 lateinit, 避免 Release 包 R8 裁除 throwUninitializedPropertyAccessException 后返回 null
+    override var url: String = ""
 
-    override lateinit var name: String
+    override var name: String = ""
 
     override var episode_number: Float = -1f
 

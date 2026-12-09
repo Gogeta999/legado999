@@ -9,8 +9,8 @@ android {
     defaultConfig {
         minSdk = 24
         ndk {
-            // 与 app splits 对齐: 只编 arm64-v8a + armeabi-v7a, x86 系不再编译
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            // arm64-v8a + armeabi-v7a 覆盖真机, 额外保留 x86_64 让通用包 all.apk 在 x86_64 模拟器也能跑 JS 书源
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
         externalNativeBuild {
             cmake {
