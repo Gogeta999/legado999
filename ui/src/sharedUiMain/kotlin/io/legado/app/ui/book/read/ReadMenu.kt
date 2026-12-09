@@ -60,6 +60,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -91,8 +92,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -769,7 +768,7 @@ fun ReadMenuOverlay(state: ReadMenuState) {
     // 用 onBgClick (菜单背景点击同款收起路径, 含 bgClickEnabled 判断)。
     BackLayerHandler(enabled = true) { state.onBgClick() }
     fun spec(duration: Int): FiniteAnimationSpec<IntOffset> =
-        if (state.animate) tween(duration, easing = AccelerateDecelerateEasing) else snap()
+        if (state.animate) tween(duration, easing = DesignTokens.yohakuEasing) else snap()
     // 出入场动画期间整层不派生输入 (原版 menuOutListener.onAnimationStart 先置
     // isMenuOutAnimating 并摘掉 vwMenuBg 点击监听, 动画结束才装回)
     Box(Modifier.fillMaxSize().blockInputWhile(!vs.isIdle)) {
@@ -815,13 +814,11 @@ private fun ReadMenuTopBar(state: ReadMenuState) {
     val topBg = palette.surface
     val topText = palette.onSurface
     val chapterText = palette.secondaryText
+    val dividerColor = if (eInk) rememberColor("divider") else topText.copy(alpha = 0.12f)
     Column(
         Modifier
             .fillMaxWidth()
-            // 下缘真阴影(与底栏同源 4dp): 光源默认在上方, 阴影落在栏下方;
-            // 全宽贴屏幕顶, 左右/顶部阴影在屏外, 只露出下缘一条。
-            // E-Ink 下灰阶晕影会糊屏, 不加阴影, 用栏内 1dp 分隔线。
-            .then(if (eInk) Modifier else Modifier.shadow(4.dp))
+            // Yohaku Ring & Whisper: 取消 4dp 重投影，改用 1dp 柔和发丝下边
             .background(topBg)
             // 浮层顶栏逐帧跟随状态栏 insets (对齐原版 TitleBar insets listener 语义):
             // 菜单滑入与系统栏显隐动画并行时 padding 平滑增长, 无离散跳变;
@@ -849,7 +846,9 @@ private fun ReadMenuTopBar(state: ReadMenuState) {
             Text(
                 text = state.title.orEmpty(),
                 color = topText,
-                fontSize = 20.sp,
+                fontFamily = DesignTokens.serifFamily,
+                fontWeight = DesignTokens.headingWeight,
+                fontSize = 18.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -936,7 +935,8 @@ private fun ReadMenuTopBar(state: ReadMenuState) {
                         Text(
                             text = state.chapterUrl.orEmpty(),
                             color = chapterText,
-                            fontSize = 14.sp,
+                            fontFamily = DesignTokens.monoFamily,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
@@ -948,14 +948,12 @@ private fun ReadMenuTopBar(state: ReadMenuState) {
                 }
             }
         }
-        if (eInk) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(rememberColor("divider"))
-            )
-        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(DesignTokens.strokeThin)
+                .background(dividerColor)
+        )
     }
 }
 
@@ -1089,12 +1087,16 @@ private fun OverflowCheckItem(textKey: String, checked: Boolean, onClick: () -> 
     }
 }
 
-/** 书源操作按钮(原 ArcoButton Primary Small + book_read_source PopupMenu) */
+/** 书源操作按钮：Yohaku 半透梅红底 + 30% 细边 + Medium 字（E-Ink 退回纯白黑边），避免阅读顶栏视觉抢戏 */
 @Composable
 private fun SourceActionButton(state: ReadMenuState) {
+    val colors = AppTheme.colors
+    val eInk = LocalEInk.current
     var expanded by remember { mutableStateOf(false) }
     var loginVisible by remember { mutableStateOf(false) }
     var payVisible by remember { mutableStateOf(false) }
+    val bgColor = if (eInk) Color.Transparent else colors.accentSurface
+    val borderColor = if (eInk) colors.accent else colors.accentBorder
     Box {
         Box(
             Modifier
@@ -1102,7 +1104,8 @@ private fun SourceActionButton(state: ReadMenuState) {
                 .heightIn(min = DesignTokens.viewHeightDefault)
                 .widthIn(max = 120.dp)
                 .clip(DesignTokens.shapeDefault)
-                .background(AppTheme.colors.accent)
+                .background(bgColor)
+                .border(DesignTokens.strokeThin, borderColor, DesignTokens.shapeDefault)
                 .clickable {
                     loginVisible = state.sourceLoginVisible()
                     payVisible = state.sourcePayVisible()
@@ -1113,8 +1116,9 @@ private fun SourceActionButton(state: ReadMenuState) {
         ) {
             Text(
                 text = state.sourceActionText,
-                color = if (ColorUtils.isColorLight(AppTheme.colors.accent.toArgb())) Color.Black else Color.White,
-                fontSize = 14.sp,
+                color = colors.accent,
+                fontWeight = DesignTokens.headingWeight,
+                fontSize = 13.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1190,28 +1194,21 @@ private fun ReadMenuBottom(state: ReadMenuState) {
                 bg = bg, tint = text,
             ) { state.clickNightTheme() }
         }
-        // 底部设置栏(原 ll_bottom_bg)；4dp 阴影向上: 默认 shadow 光源在上方,
-        // 先翻转 180° 加阴影再翻回, 阴影即投射到屏幕底部外侧的上方。
-        // 注: 桌面端(Skiko) spot 阴影方向不随 layer 翻转反转, 底栏阴影偏淡属平台渲染行为, 非代码错误
-        // shadow API, 保持与顶栏同源实现 (2026-08-06)。
+        // 底部设置栏：Yohaku Ring 1dp 发丝顶边，去除重投影与层翻转阴影
+        val bottomDividerColor = if (eInk) rememberColor("divider") else text.copy(alpha = 0.12f)
         Column(
             Modifier
                 .fillMaxWidth()
-                .graphicsLayer { rotationX = 180f }
-                .shadow(4.dp)
-                .graphicsLayer { rotationX = 180f }
                 .background(if (eInk) Color.White else bg)
                 // 浮层底栏逐帧跟随导航栏 insets (与顶栏 platformStatusBarPadding 同理)
                 .platformNavigationBarPadding(),
         ) {
-            if (eInk) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(rememberColor("divider"))
-                )
-            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(DesignTokens.strokeThin)
+                    .background(bottomDividerColor)
+            )
             // 章节进度行
             Row(
                 Modifier
@@ -1324,13 +1321,15 @@ fun ReadMenuFab(
     focusable: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val eInk = LocalEInk.current
     Box(
         modifier
             .padding(DesignTokens.spacingLg)
             .size(40.dp)
-            .shadow(6.dp, CircleShape)
+            .then(if (eInk) Modifier else Modifier.shadow(1.dp, CircleShape))
             .clip(CircleShape)
             .background(bg)
+            .border(DesignTokens.strokeThin, tint.copy(alpha = if (eInk) 0.4f else 0.16f), CircleShape)
             .then(if (focusable) Modifier.listItemFocus() else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -1339,7 +1338,7 @@ fun ReadMenuFab(
             painter = rememberPainter(iconKey),
             contentDescription = contentDescription,
             tint = tint,
-            modifier = iconModifier.size(24.dp),
+            modifier = iconModifier.size(22.dp),
         )
     }
 }

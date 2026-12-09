@@ -1,11 +1,13 @@
 package io.legado.app.ui.compose.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -117,9 +119,17 @@ fun ReorderableCollectionItemScope.ManageRuleItem(
             Text(
                 text = extraText,
                 color = colors.secondaryText,
+                fontFamily = DesignTokens.monoFamily,
                 fontSize = 12.sp,
-                modifier = Modifier.padding(start = DesignTokens.spacingDefault),
+                modifier = Modifier.padding(start = DesignTokens.spacingLg, bottom = DesignTokens.spacingXs),
             )
         }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = DesignTokens.spacingMd)
+                .height(DesignTokens.strokeHairline)
+                .background(colors.border.copy(alpha = 0.6f))
+        )
     }
 }

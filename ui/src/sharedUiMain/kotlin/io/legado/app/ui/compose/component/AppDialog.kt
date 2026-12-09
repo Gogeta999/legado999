@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -330,14 +331,13 @@ fun AppDialog(
 }
 
 /**
- * 居中对话框正文统一容器：8dp 圆角 (shapeDefault) + fillet 底色收口于此, 与命令式宿主
- * filletBackground 同规格; 居中对话框正文一律用它, 不再各自声明 shape。
+ * 居中对话框正文统一容器：Yohaku 12dp 圆角 (dialogShape) + Ring 1dp 细边 + fillet 底色。
  * 贴底弹层面板用 [AppSheetSurface]。
  */
 @Composable
 fun AppDialogSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = AppTheme.DesignTokens.shapeDefault,
+    shape: Shape = AppTheme.DesignTokens.dialogShape,
     color: Color = AppTheme.colors.fillet,
     content: @Composable () -> Unit,
 ) {
@@ -345,6 +345,8 @@ fun AppDialogSurface(
         modifier = modifier,
         shape = shape,
         color = color,
+        border = BorderStroke(DesignTokens.strokeThin, AppTheme.colors.border),
+        elevation = 0.dp,
         content = content,
     )
 }
@@ -465,6 +467,8 @@ fun AppSheetSurface(
             topEnd = tokens.radiusLg * (1f - expand),
         ),
         color = AppTheme.colors.bottomBackground,
+        border = if (expand < 0.99f) BorderStroke(tokens.strokeThin, AppTheme.colors.border) else null,
+        elevation = 0.dp,
     ) {
         Box(
             Modifier

@@ -2,11 +2,13 @@ package io.legado.app.ui.compose.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.Icon
@@ -42,59 +44,72 @@ fun DialogTitleBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = AppTheme.colors
-    Row(
+    Column(
         modifier
             .fillMaxWidth()
-            .background(colors.bottomBackground)
-            // 56dp 对照原 TitleBar/Toolbar minHeight=actionBarSize
-            .heightIn(min = DesignTokens.viewHeightMax),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(colors.bottomBackground),
     ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    painter = painterResource(Res.drawable.ic_arrow_back),
-                    contentDescription = stringResource(Res.string.back),
-                    tint = colors.primaryText,
-                )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                // 56dp 对照原 TitleBar/Toolbar minHeight=actionBarSize
+                .heightIn(min = DesignTokens.viewHeightMax),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_arrow_back),
+                        contentDescription = stringResource(Res.string.back),
+                        tint = colors.primaryText,
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(DesignTokens.spacingLg))
             }
-        } else {
-            Spacer(Modifier.width(DesignTokens.spacingLg))
-        }
-        if (titleContent != null) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                titleContent()
-            }
-        } else {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .let { mod ->
-                        if (titleClickable && onTitleClick != null) {
-                            mod.clickable(onClick = onTitleClick)
-                        } else {
-                            mod
+            if (titleContent != null) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    titleContent()
+                }
+            } else {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .let { mod ->
+                            if (titleClickable && onTitleClick != null) {
+                                mod.clickable(onClick = onTitleClick)
+                            } else {
+                                mod
+                            }
                         }
-                    }
-            ) {
-                Text(
-                    text = title,
-                    color = colors.primaryText,
-                    fontSize = 20.sp, // ToolbarTitle
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrEmpty()) {
+                ) {
                     Text(
-                        text = subtitle,
-                        color = colors.secondaryText,
-                        fontSize = 16.sp, // Toolbar.Subtitle(Subhead)
+                        text = title,
+                        color = colors.headingText,
+                        fontFamily = DesignTokens.serifFamily,
+                        fontWeight = DesignTokens.headingWeight,
+                        fontSize = 18.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!subtitle.isNullOrEmpty()) {
+                        Text(
+                            text = subtitle,
+                            color = colors.secondaryText,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
+            actions()
         }
-        actions()
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(DesignTokens.strokeThin)
+                .background(colors.border)
+        )
     }
 }

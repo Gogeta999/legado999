@@ -3,10 +3,12 @@ package io.legado.app.ui.compose.component
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -93,15 +95,20 @@ fun AppAlertDialogContent(
     AppDialogSurface(
         modifier = modifier,
     ) {
-        // 壳体四边 8dp 是标题/正文/按钮共用的那一层留白; 标题与正文里的 8dp 是内容分块留白
-        Column(Modifier.padding(DesignTokens.spacingDefault)) {
+        // Yohaku 对话框呼吸留白：12dp 外边距 + 衬线 Medium 标题 + 发丝线分隔动作栏
+        Column(Modifier.padding(DesignTokens.spacingMd)) {
             title?.let {
                 Text(
                     text = it,
-                    color = colors.primaryText,
-                    // 对齐原版 Material AlertDialog 标题 (TextAppearance.MaterialComponents.Headline6 = 20sp)
-                    fontSize = 20.sp,
-                    modifier = Modifier.padding(DesignTokens.spacingDefault)
+                    color = colors.headingText,
+                    fontFamily = DesignTokens.serifFamily,
+                    fontWeight = DesignTokens.headingWeight,
+                    fontSize = 19.sp,
+                    lineHeight = 25.sp,
+                    modifier = Modifier.padding(
+                        horizontal = DesignTokens.spacingDefault,
+                        vertical = DesignTokens.spacingDefault,
+                    )
                 )
             }
             // weight+scroll: 长消息(如错误堆栈)收进可滚区, 按钮行恒可见——对齐 AlertDialog 消息区 ScrollView+按钮钉底
@@ -109,10 +116,12 @@ fun AppAlertDialogContent(
                 Text(
                     text = it,
                     color = colors.secondaryText,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
+                    lineHeight = 22.sp,
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
+                        .padding(horizontal = DesignTokens.spacingDefault, vertical = DesignTokens.spacingXs)
                 )
             }
             content?.let {
@@ -123,6 +132,13 @@ fun AppAlertDialogContent(
                 ) { it() }
             }
             if (okButton != null || cancelButton != null || neutralButton != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = DesignTokens.spacingDefault, bottom = DesignTokens.spacingXs)
+                        .height(DesignTokens.strokeThin)
+                        .background(colors.border)
+                )
                 Row(
                     Modifier
                         .fillMaxWidth()

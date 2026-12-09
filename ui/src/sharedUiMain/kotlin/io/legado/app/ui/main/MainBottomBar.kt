@@ -60,6 +60,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import io.legado.app.ui.compose.theme.AppTheme
+import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 import io.legado.app.ui.compose.theme.LocalEInk
 
 /**
@@ -89,9 +91,10 @@ fun MainBottomBar(
 ) {
     val eInk = LocalEInk.current
     val colors = rememberMainNavColors()
+    val borderColor = if (eInk) Color(0xFFCCCCCC) else AppTheme.colors.border
 
     Column(Modifier.fillMaxWidth().background(colors.bar)) {
-        if (eInk) Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFCCCCCC)))
+        Box(Modifier.fillMaxWidth().height(DesignTokens.strokeThin).background(borderColor))
         Row(
             Modifier
                 .fillMaxWidth()

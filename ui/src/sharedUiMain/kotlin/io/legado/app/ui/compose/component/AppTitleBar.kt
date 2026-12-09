@@ -127,8 +127,9 @@ fun AppTitleBar(
                 } else if (subtitle.isNullOrBlank()) {
                     Text(
                         text = title,
-                        color = colors.primaryText,
-                        fontSize = 20.sp,
+                        color = colors.headingText,
+                        fontWeight = DesignTokens.headingWeight,
+                        fontSize = 18.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -136,8 +137,9 @@ fun AppTitleBar(
                     Column {
                         Text(
                             text = title,
-                            color = colors.primaryText,
-                            fontSize = 20.sp,
+                            color = colors.headingText,
+                            fontWeight = DesignTokens.headingWeight,
+                            fontSize = 18.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -153,15 +155,14 @@ fun AppTitleBar(
             }
             actions()
         }
-        if (eInk) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(colors.secondaryText.copy(alpha = 0.4f))
-                    .align(Alignment.BottomStart),
-            )
-        }
+        // Yohaku 1dp 发丝底边（E-Ink 同走 colors.border 高对比边界）
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(DesignTokens.strokeThin)
+                .background(colors.border)
+                .align(Alignment.BottomStart),
+        )
     }
 }
 
@@ -187,16 +188,14 @@ fun AppSearchField(
     onBackspaceTag: () -> Unit = {},
 ) {
     val colors = AppTheme.colors
-    // transparent10: light #10000000 / dark #10ffffff
-    val fillStroke = if (colors.isDark) Color(0x10ffffff) else Color(0x10000000)
     Row(
         modifier
             .fillMaxWidth()
             .padding(end = DesignTokens.spacingDefault)
             .height(DesignTokens.viewHeightDefault)
             .clip(DesignTokens.shapeDefault)
-            .border(DesignTokens.strokeHairline, fillStroke, DesignTokens.shapeDefault)
-            .background(fillStroke)
+            .border(DesignTokens.strokeThin, colors.border, DesignTokens.shapeDefault)
+            .background(colors.surfaceCard)
             .padding(horizontal = DesignTokens.spacingDefault),
         verticalAlignment = Alignment.CenterVertically,
     ) {

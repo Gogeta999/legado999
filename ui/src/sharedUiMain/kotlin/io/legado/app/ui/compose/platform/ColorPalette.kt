@@ -17,34 +17,33 @@ import androidx.compose.ui.graphics.Color
  * (引用链如 bg_divider_line → background_menu → arco_fill_2 已手工解引用)。
  */
 internal fun resolvePaletteColor(key: String, isDark: Boolean): Color = when (key) {
-    // = @color/arco_text_1: light #FF212121 / dark #FFF8F8F8
-    "primaryText" -> if (isDark) Color(0xFFF8F8F8) else Color(0xFF212121)
-    // = @color/arco_text_3: light/dark 均 #FF909090
-    "tv_text_summary" -> Color(0xFF909090)
-    // = @color/btn_bg: light #100e0e0e / dark #14e0e0e0 (TocScreen 卷名背景)
-    "btn_bg" -> if (isDark) Color(0x14E0E0E0) else Color(0x100E0E0E)
-    // = @color/arco_fill_3: light #FFE6E6E6 / dark #FF2A2A2A (BookInfoScreen 等次级填充)
-    "arco_fill_3" -> if (isDark) Color(0xFF2A2A2A) else Color(0xFFE6E6E6)
-    // = @color/bg_divider_line → @color/background_menu → @color/arco_fill_2
-    // 解引用后实际值: light #FFF3F3F3 / dark #FF424242 (BookInfoScreen 分隔线)
-    "bg_divider_line" -> if (isDark) Color(0xFF424242) else Color(0xFFF3F3F3)
-    // = @color/divider: #66666666 (values-night 无定义, light/dark 共用)
-    "divider" -> Color(0x66666666)
-    // = @color/review_voted: #E53935 (values-night 无定义, light/dark 共用; ReviewListDialog 已点赞/点踩高亮)
-    "review_voted" -> Color(0xFFE53935)
-    // = @color/background_card → @color/arco_bg_card: light #FFFFFFFF / dark #FF2A2A2A
-    "background_card" -> if (isDark) Color(0xFF2A2A2A) else Color(0xFFFFFFFF)
-    // = @color/secondaryText → @color/arco_text_2: light #FF595959 / dark #FFCDCDCD
-    "secondaryText" -> if (isDark) Color(0xFFCDCDCD) else Color(0xFF595959)
-    // = @color/background → @color/arco_bg_page (light #FFF8F8F8) / @color/md_grey_900 (dark #FF212121)
-    "background" -> if (isDark) Color(0xFF212121) else Color(0xFFF8F8F8)
-    // Material Design 颜色 (values/colors_material_design.xml, 无 night 变体, light/dark 共用)
-    "md_blue_100" -> Color(0xFFBBDEFB)
-    "md_blue_A200" -> Color(0xFF448AFF)
-    "md_red_100" -> Color(0xFFFFCDD2)
-    "md_red_A200" -> Color(0xFFFF5252)
-    "md_dark_primary_text" -> Color(0xFFFFFFFF)
-    "md_light_secondary" -> Color(0x8A000000)
+    // Yohaku Tier 3 (n-9): 正文默认色
+    "primaryText" -> if (isDark) Color(0xFFF0EFEB) else Color(0xFF24231F)
+    // Yohaku Tier 2 (n-6): 图标 / 摘要 / 极小标签
+    "tv_text_summary" -> if (isDark) Color(0xFFA8A69F) else Color(0xFF787670)
+    // Yohaku 轻填充胶囊底（暖灰微透，替代冷灰 btn_bg）
+    "btn_bg" -> if (isDark) Color(0x1AF0EFEB) else Color(0x0F24231F)
+    // Yohaku Tier 1 (n-3): 轻填充 / 悬停 / 次级胶囊底
+    "arco_fill_3" -> if (isDark) Color(0xFF403F3A) else Color(0xFFE3E1DB)
+    // Yohaku Ring 细分隔线
+    "bg_divider_line" -> if (isDark) Color(0x1AFFFFFF) else Color(0x1A18181B)
+    // 兼容 E-Ink / 常规分隔线
+    "divider" -> if (isDark) Color(0x24FFFFFF) else Color(0x1F18181B)
+    // Yohaku 梅红 / 蘇芳点赞高亮
+    "review_voted" -> Color(0xFFC56473)
+    // Yohaku Tier 1 (n-2): 卡片表面
+    "background_card" -> if (isDark) Color(0xFF24231F) else Color(0xFFF0EFEB)
+    // Yohaku Tier 2 (n-7): 次要文字
+    "secondaryText" -> if (isDark) Color(0xFFD0CEC6) else Color(0xFF5C5A55)
+    // Yohaku Paper 页面底色
+    "background" -> if (isDark) Color(0xFF18181A) else Color(0xFFFAF9F5)
+    // 传统语义色映射（保留 key 兼容）
+    "md_blue_100" -> Color(0xFFDCE6F0)
+    "md_blue_A200" -> Color(0xFF3D6896)
+    "md_red_100" -> Color(0xFFF3DFE2)
+    "md_red_A200" -> Color(0xFFA64953)
+    "md_dark_primary_text" -> Color(0xFFA8A69F)
+    "md_light_secondary" -> Color(0xFF787670)
     // 未识别返回 Unspecified, 与 expect KDoc 一致 (调用方应保证 key 命中, 否则不绘制)
     else -> Color.Unspecified
 }

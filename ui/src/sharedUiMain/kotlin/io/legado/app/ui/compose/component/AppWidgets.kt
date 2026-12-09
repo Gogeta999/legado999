@@ -2,10 +2,11 @@ package io.legado.app.ui.compose.component
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -50,13 +51,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.legado.app.ui.compose.platform.rememberColor
 import io.legado.app.ui.compose.theme.AppTheme
 import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 import io.legado.app.ui.compose.theme.LocalEInk
@@ -66,7 +65,10 @@ import io.legado.app.ui.compose.theme.LocalEInk
  * 统一 Arco 配色/形状，界面代码一律经此使用，禁止裸用默认样式的 material 组件。
  */
 
-/** 描边按钮：复刻 Widget.Arco.Button.Outline(accent 描边 + accent 字，8dp 圆角)，禁用时置灰 */
+/**
+ * Yohaku 主/描边按钮：12dp 圆角 (rounded-xl) + 标志性半透主色底 (accent/8 浅 / accent/14 深) +
+ * 1dp 半透主色细边 (accent/30) + 梅红 Medium 文字；E-Ink 退回透明底 + 1dp 黑边。
+ */
 @Composable
 fun AppOutlinedButton(
     text: String,
@@ -75,21 +77,29 @@ fun AppOutlinedButton(
     onClick: () -> Unit,
 ) {
     val colors = AppTheme.colors
+    val eInk = LocalEInk.current
+    val bg = when {
+        !enabled || eInk -> Color.Transparent
+        else -> colors.accentSurface
+    }
+    val borderColor = when {
+        !enabled -> colors.border
+        eInk -> colors.accent
+        else -> colors.accentBorder
+    }
     OutlinedButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
         shape = DesignTokens.buttonShape,
-        border = BorderStroke(DesignTokens.strokeThin, if (enabled) colors.accent else colors.secondaryText.copy(alpha = 0.3f)),
+        border = BorderStroke(DesignTokens.strokeThin, borderColor),
         colors = ButtonDefaults.outlinedButtonColors(
-            // M2 outlinedButtonColors 默认 backgroundColor=surface (不透明), 会盖住页面壁纸;
-            // outlined 语义应为镂空 (仅描边), 与壁纸页/透明容器配套。M2 参数名是 backgroundColor
-            backgroundColor = Color.Transparent,
+            backgroundColor = bg,
             contentColor = colors.accent,
-            disabledContentColor = colors.secondaryText.copy(alpha = 0.5f),
+            disabledContentColor = colors.textDisabled,
         ),
     ) {
-        Text(text)
+        Text(text, fontWeight = DesignTokens.headingWeight)
     }
 }
 
@@ -121,14 +131,14 @@ fun AppFilletTextButton(
     onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    // 复用 btn_bg 色板键 (light @color/btn_bg #100e0e0e / night #14e0e0e0), 不再本地硬编码
-    val normalBg = rememberColor("btn_bg")
+    val colors = AppTheme.colors
     Box(
         modifier
             .alpha(alpha)
             .padding(DesignTokens.spacingXs)
-            .clip(DesignTokens.shapeDefault)
-            .background(normalBg)
+            .clip(DesignTokens.shapeTag)
+            .background(colors.surfaceCard)
+            .border(DesignTokens.strokeThin, colors.border, DesignTokens.shapeTag)
             .then(if (focusable) Modifier else Modifier.focusProperties { canFocus = false })
             .then(
                 when {
@@ -155,10 +165,11 @@ fun AppFilletTextButton(
     ) {
         Text(
             text,
-            color = AppTheme.colors.secondaryText,
+            color = if (bold) colors.primaryText else colors.secondaryText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            fontWeight = if (bold) FontWeight.Bold else null,
+            // Yohaku CJK 铁律: 禁 700 合成粗体, Medium (500) 为上限
+            fontWeight = if (bold) DesignTokens.headingWeight else null,
             // 不继承 LocalTextStyle：M3 bodyLarge 的 24sp lineHeight 会把小 chip 撑高
             style = TextStyle(fontSize = 14.sp),
         )
@@ -201,7 +212,12 @@ fun AppTextButton(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = text, style = textStyle, color = if (enabled) color else disabledColor)
+            Text(
+                text = text,
+                style = textStyle,
+                fontWeight = DesignTokens.headingWeight,
+                color = if (enabled) color else disabledColor,
+            )
         }
     }
 }
@@ -217,17 +233,15 @@ fun AppSwitch(
     enabled: Boolean = true,
 ) {
     val colors = AppTheme.colors
-    val isDark = colors.isDark
-    // ate_switch_track_normal light #43000000 / dark #4DFFFFFF；disabled light #1F000000 / dark #1AFFFFFF
-    val trackNormal = if (isDark) Color(0x4DFFFFFF) else Color(0x43000000)
-    val trackDisabled = if (isDark) Color(0x1AFFFFFF) else Color(0x1F000000)
-    // ate_switch_thumb_normal light #FFFAFAFA / dark #FFBDBDBD；disabled light #FFBDBDBD / dark #FF424242
-    val thumbNormal = if (isDark) Color(0xFFBDBDBD) else Color(0xFFFAFAFA)
-    val thumbDisabled = if (isDark) Color(0xFF424242) else Color(0xFFBDBDBD)
+    val eInk = LocalEInk.current
+    val trackNormal = colors.surfaceSubtle
+    val trackDisabled = colors.border
+    val thumbNormal = if (eInk) Color.White else colors.surface
+    val thumbDisabled = colors.surfaceCard
 
     val trackColor = when {
         !enabled -> trackDisabled
-        checked -> colors.accent.copy(alpha = 0.5f) // compatSwitch track alpha 0.5
+        checked -> colors.accent.copy(alpha = if (eInk) 0.35f else 0.45f)
         else -> trackNormal
     }
     val thumbColor = when {
@@ -243,7 +257,10 @@ fun AppSwitch(
     val travel = boxWidth - thumbSize // 16dp
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) travel else 0.dp,
-        animationSpec = if (LocalEInk.current) snap() else spring(),
+        animationSpec = if (eInk) snap() else tween(
+            durationMillis = DesignTokens.yohakuDurationDefault,
+            easing = DesignTokens.yohakuEasing,
+        ),
         label = "thumbOffset",
     )
 
@@ -258,14 +275,20 @@ fun AppSwitch(
                     .align(Alignment.Center)
                     .size(width = trackWidth, height = trackHeight)
                     .clip(RoundedCornerShape(percent = 50))
-                    .background(trackColor),
+                    .background(trackColor)
+                    .border(DesignTokens.strokeHairline, colors.border, RoundedCornerShape(percent = 50)),
             )
             Box(
                 Modifier
                     .offset(x = thumbOffset)
                     .size(thumbSize)
-                    .shadow(2.dp, CircleShape)
-                    .background(thumbColor, CircleShape),
+                    .then(if (eInk) Modifier else Modifier.shadow(1.dp, CircleShape))
+                    .background(thumbColor, CircleShape)
+                    .border(
+                        DesignTokens.strokeHairline,
+                        if (checked) colors.accent else colors.border,
+                        CircleShape,
+                    ),
             )
         }
     }

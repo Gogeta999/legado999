@@ -273,24 +273,23 @@ class FileThemeConfigProvider : ThemeConfigProvider {
 
     // internal: ThemeStoreProvider 的"从未应用过主题"兜底也读这一套, 避免各端再编一套硬编码色
     internal companion object {
-        // 原版 readDefaultColors 的 XML 实时值: values(日) / values-night(夜)
-        // arco_default_accent=arco_primary, arco_default_bg=arco_bg_page/arco_fill_1, arco_default_bbg=arco_fill_2
-        val DAY_ACCENT = 0xFF165DFF.toInt()
-        val DAY_BG = 0xFFF8F8F8.toInt()
-        val DAY_BBG = 0xFFF3F3F3.toInt()
-        val NIGHT_ACCENT = 0xFF3C7EFF.toInt()
-        val NIGHT_BG = 0xFF171717.toInt()
-        val NIGHT_BBG = 0xFF232323.toInt()
+        // Yohaku（余白）默认色板：一抹梅红 #C56473 + 60% 暖度纸张与暖炭底色
+        val DAY_ACCENT = 0xFFC56473.toInt()
+        val DAY_BG = 0xFFFAF9F5.toInt()
+        val DAY_BBG = 0xFFF0EFEB.toInt()
+        val NIGHT_ACCENT = 0xFFC56473.toInt()
+        val NIGHT_BG = 0xFF18181A.toInt()
+        val NIGHT_BBG = 0xFF24231F.toInt()
 
         /** 原版 E-Ink 分支 ThemeStore.saveTheme(WHITE, BLACK, WHITE, WHITE) 的黑白 */
         val WHITE = 0xFFFFFFFF.toInt()
         val BLACK = 0xFF000000.toInt()
 
-        const val DAY_ACCENT_HEX = "#ff165dff"
-        const val DAY_BG_HEX = "#fff8f8f8"
-        const val DAY_BBG_HEX = "#fff3f3f3"
-        const val NIGHT_ACCENT_HEX = "#ff3c7eff"
-        const val NIGHT_BG_HEX = "#ff171717"
-        const val NIGHT_BBG_HEX = "#ff232323"
+        const val DAY_ACCENT_HEX = "#ffc56473"
+        const val DAY_BG_HEX = "#fffaf9f5"
+        const val DAY_BBG_HEX = "#fff0efeb"
+        const val NIGHT_ACCENT_HEX = "#ffc56473"
+        const val NIGHT_BG_HEX = "#ff18181a"
+        const val NIGHT_BBG_HEX = "#ff24231f"
     }
 }
