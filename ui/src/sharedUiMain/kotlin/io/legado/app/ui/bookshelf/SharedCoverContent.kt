@@ -1,6 +1,7 @@
 package io.legado.app.ui.bookshelf
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
@@ -225,8 +226,10 @@ internal fun SharedCoverContent(
             }
         }
     }
+    val coverShape = DesignTokens.shapeTag
+    val coverBorderColor = AppTheme.colors.border
     val outerModifier = modifier.coverSizeModifier(resolvedCoverRatio)
-        .clip(DesignTokens.shapeSm)
+        .clip(coverShape)
         .onSizeChanged { displaySize.value = it }
     val bmp = coverState.bitmap
     val content: @Composable BoxScope.() -> Unit = {
@@ -262,6 +265,12 @@ internal fun SharedCoverContent(
                 )
             }
         }
+        // Yohaku 1dp Ring 细边压在封面上缘，浅色封面在暖白纸底上依然保持利落边界
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(DesignTokens.strokeThin, coverBorderColor, coverShape),
+        )
     }
     // 只有书籍封面有配对端点; 配对 token 由条目层的共享配对身份下发
     // (见 [io.legado.app.ui.root.LocalSharedCoverBinding]), 分组封面无端点
@@ -274,7 +283,7 @@ internal fun SharedCoverContent(
         cover = source.coverUrl,
         outerModifier = outerModifier,
         // 圆角要写在共享节点之内, 飞行副本才有圆角
-        sharedModifier = Modifier.clip(DesignTokens.shapeSm),
+        sharedModifier = Modifier.clip(coverShape),
         content = content,
     )
 }

@@ -320,8 +320,10 @@ private fun HomeTopBar(
             } else {
                 Text(
                     text = stringResource(Res.string.home),
-                    color = colors.primaryText,
-                    fontSize = 20.sp,
+                    color = colors.headingText,
+                    fontFamily = DesignTokens.serifFamily,
+                    fontWeight = DesignTokens.headingWeight,
+                    fontSize = 19.sp,
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
@@ -330,26 +332,24 @@ private fun HomeTopBar(
                 Icon(
                     painter = painterResource(Res.drawable.ic_other_setting),
                     contentDescription = stringResource(Res.string.home_manage),
-                    tint = colors.primaryText,
+                    tint = colors.secondaryText,
                 )
             }
             IconButton(onClick = { actions.openManageTab() }) {
                 Icon(
                     painter = painterResource(Res.drawable.ic_groups),
                     contentDescription = stringResource(Res.string.home_tab_manage),
-                    tint = colors.primaryText,
+                    tint = colors.secondaryText,
                 )
             }
         }
-        if (eInk) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(colors.secondaryText.copy(alpha = 0.4f))
-                    .align(Alignment.BottomStart),
-            )
-        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(DesignTokens.strokeThin)
+                .background(colors.border)
+                .align(Alignment.BottomStart),
+        )
     }
 }
 
@@ -366,7 +366,8 @@ private fun HomeTabItem(title: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = title,
-            color = if (selected) colors.accent else colors.primaryText,
+            color = if (selected) colors.accent else colors.secondaryText,
+            fontWeight = if (selected) DesignTokens.headingWeight else null,
             fontSize = 14.sp,
             maxLines = 1,
         )
@@ -429,9 +430,26 @@ private fun HomeTabPage(
             columns = rememberResponsiveColumns(2),
             state = gridState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = DesignTokens.spacingDefault),
+            contentPadding = PaddingValues(
+                top = DesignTokens.spacingDefault,
+                bottom = DesignTokens.spacingXl,
+            ),
         ) {
-            sections.forEach { section ->
+            sections.forEachIndexed { index, section ->
+                if (index > 0) {
+                    item(key = "div_${section.id}", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = DesignTokens.spacingLg,
+                                    vertical = DesignTokens.spacingMd,
+                                )
+                                .height(DesignTokens.strokeThin)
+                                .background(colors.border),
+                        )
+                    }
+                }
                 if (section.style == HomeSection.STYLE_INFINITE_GRID) {
                     item(key = "hdr_${section.id}", span = { GridItemSpan(maxLineSpan) }) {
                         infiniteHeaderSlot(tabTitle, section)

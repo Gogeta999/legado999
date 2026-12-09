@@ -1,5 +1,6 @@
 package io.legado.app.ui.bookshelf
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -553,6 +555,7 @@ internal fun BookshelfTopBarContainer(
     content: @Composable RowScope.() -> Unit,
 ) {
     val eInk = LocalEInk.current
+    val colors = AppTheme.colors
     Box(
         // 不涂背景, 颜色由页面容器/壁纸层统一管; 内容推到状态栏之下, eInk 不避让
         Modifier
@@ -568,6 +571,13 @@ internal fun BookshelfTopBarContainer(
             content()
             actions()
         }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(DesignTokens.strokeThin)
+                .background(colors.border)
+                .align(Alignment.BottomStart),
+        )
     }
 }
 
@@ -576,8 +586,10 @@ internal fun BookshelfTopBarContainer(
 internal fun RowScope.BookshelfTitleText(title: String) {
     Text(
         text = title,
-        color = AppTheme.colors.primaryText,
-        fontSize = 20.sp,
+        color = AppTheme.colors.headingText,
+        fontFamily = DesignTokens.serifFamily,
+        fontWeight = DesignTokens.headingWeight,
+        fontSize = 19.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f).padding(start = DesignTokens.spacingLg),
@@ -603,7 +615,8 @@ internal fun GroupTab(
     ) {
         Text(
             text = title,
-            color = if (selected) colors.accent else colors.primaryText,
+            color = if (selected) colors.accent else colors.secondaryText,
+            fontWeight = if (selected) DesignTokens.headingWeight else null,
             fontSize = 14.sp,
             maxLines = 1,
         )

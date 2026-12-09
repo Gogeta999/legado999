@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import io.legado.app.ui.compose.theme.AppTheme
+import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 import io.legado.app.ui.compose.theme.LocalEInk
 
 /** 侧栏宽度: 容纳底栏同款 24dp 图标 + 12sp 单行标签, 与 Material NavigationRail 同档 */
@@ -58,6 +60,7 @@ fun MainNavRail(
                 )
             }
         }
-        if (eInk) Box(Modifier.fillMaxHeight().width(1.dp).background(Color(0xFFCCCCCC)))
+        val borderColor = if (eInk) Color(0xFFCCCCCC) else AppTheme.colors.border
+        Box(Modifier.fillMaxHeight().width(DesignTokens.strokeThin).background(borderColor))
     }
 }

@@ -1,5 +1,7 @@
 package io.legado.app.ui.compose.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Colors
 import androidx.compose.material.LocalTextStyle
@@ -20,6 +22,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -55,24 +59,39 @@ object AppTheme {
      * 主题静态设计变量集中地: 与主题色无关的全局常量。各端 (app/desktop/ios/ohos)
      * 直接复用, 严禁在文件内重复 private val 定义同名常量。
      *
-     * 取值对齐 Arco Design 规范 + app/res/values/dimens.xml (arco_radius_*)。
-     * 动态主题色走 [AppTheme.colors], 此处仅放静态兜底值。
+     * 对齐 Yohaku（余白）设计系统契约：圆角严格封顶 16dp、4dp 基准步进、1dp Ring 发丝边、
+     * CJK 字重上限 FontWeight.Medium (500)、克制缓动 cubic-bezier(0.22, 1, 0.36, 1)。
+     * 动态主题色走 [AppTheme.colors], 此处仅放静态常量与兜底值。
      */
     object DesignTokens {
-        // Arco 圆角四档 (对齐 dimens.xml arco_radius_sm/default/md/lg)
+        // Yohaku 圆角阶梯（严格 16dp 封顶：4 / 6 / 8 / 12 / 16dp）
         val radiusSm: Dp = 4.dp
+        val radiusTag: Dp = 6.dp
         val radiusDefault: Dp = 8.dp
         val radiusMd: Dp = 12.dp
         val radiusLg: Dp = 16.dp
 
-        // 预建形状四档, 调用方直接复用, 不再各处 new RoundedCornerShape
+        // 预建形状档位, 调用方直接复用, 不再各处 new RoundedCornerShape
         val shapeSm: RoundedCornerShape = RoundedCornerShape(radiusSm)
+        val shapeTag: RoundedCornerShape = RoundedCornerShape(radiusTag)
         val shapeDefault: RoundedCornerShape = RoundedCornerShape(radiusDefault)
         val shapeMd: RoundedCornerShape = RoundedCornerShape(radiusMd)
         val shapeLg: RoundedCornerShape = RoundedCornerShape(radiusLg)
 
-        // 语义别名: 按钮 8dp (贴底弹层顶角不在此列 —— 它随展开比例收平, 由 AppSheetSurface 按 radiusLg 插值)
-        val buttonShape: RoundedCornerShape = shapeDefault
+        // 语义别名: Yohaku 按钮与弹窗统一 12dp (rounded-xl); 卡片/下拉菜单 8dp; 标签 6dp; 底部弹层顶角 16dp 封顶
+        val buttonShape: RoundedCornerShape = shapeMd
+        val dialogShape: RoundedCornerShape = shapeMd
+
+        // Yohaku 动效缓动与时长：利落安静、无弹性抖动
+        val yohakuEasing: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+        const val yohakuDurationShort: Int = 150
+        const val yohakuDurationDefault: Int = 200
+
+        // Yohaku 排版三族与 CJK 字重上限（禁 700 合成粗体，500 即上限）
+        val headingWeight: FontWeight = FontWeight.Medium
+        val serifFamily: FontFamily = FontFamily.Serif
+        val sansFamily: FontFamily = FontFamily.SansSerif
+        val monoFamily: FontFamily = FontFamily.Monospace
 
         /**
          * 文字按钮最小宽 (对齐 M2 ButtonDefaults.MinWidth, 窄文案不被压到比规范更窄)。
@@ -134,32 +153,33 @@ object AppTheme {
         val audioCoverAreaMaxWidth: Dp = 600.dp // 音频页并排封面区宽度上限 (宽度 = 容器宽 × 0.35,
         // 封顶 600dp, 用户拍板: 封面区比右侧面板更宽, 容纳 300dp 大封面)
 
-        // Arco arcoblue-6 主色 (#165DFF), 仅作无主题色场景的兜底强调色
-        val arcoBlue6: Color = Color(0xFF165DFF)
+        // Yohaku 默认主色兜底: 藤紫 Fuji (#8E75A8)，保留原字段名兼容全仓调用点
+        val arcoBlue6: Color = Color(0xFF8E75A8)
 
-        // Arco red-6 危险色 (= app @color/arco_danger)
-        val arcoDanger: Color = Color(0xFFF53F3F)
+        // Yohaku 日本传统错误色: 蘇芳 Suoh (#A64953)，保留原字段名兼容全仓调用点
+        val arcoDanger: Color = Color(0xFFA64953)
 
         /**
-         * 默认文本对齐 View TextView: 14sp/零字距。压制 MaterialTheme body 默认
-         * (16sp/行高/0.5 字距)——它会把所有只设 fontSize 的 Text 撑高。
+         * 默认文本对齐 14sp + 轻微 0.01em 呼吸字距。压制 MaterialTheme body 默认
+         * (16sp/行高/0.5 字距)——避免把只设 fontSize 的 Text 撑高。
          * includeFontPadding=false 同原 XML 各处显式声明。
          *
          * platformStyle 走 [platformTextStyleNoFontPadding] expect/actual。
          */
         val defaultTextStyle: TextStyle = TextStyle(
             fontSize = 14.sp,
+            letterSpacing = 0.14.sp,
             platformStyle = platformTextStyleNoFontPadding(),
         )
 
         /**
-         * 风格锁定 MD2: 全档小圆角。普通控件 4dp 系, dialog/按钮对齐 filletBackground 实际半径 8dp。
+         * Yohaku 几何形状体系：小圆角 6dp、常规 8dp、按钮/弹窗 12dp（封顶 16dp）。
          * 调用方应使用 [AppTheme.DesignTokens.shapes] 而非自行 new Shapes。
          */
         val shapes: Shapes = Shapes(
-            small = shapeSm,
+            small = shapeTag,
             medium = shapeDefault,
-            large = shapeDefault,
+            large = shapeMd,
         )
     }
 }
@@ -180,40 +200,69 @@ private fun readAppColors(themeStore: ThemeStoreProvider, isEInk: Boolean): AppC
             accent = Color.Black,
             background = Color.White,
             bottomBackground = Color.White,
-            primaryText = Color(0xFF212121),
-            secondaryText = Color(0xFF595959),
-            menuText = Color(0xFF212121),
-            summaryText = Color(0xFF909090),
+            primaryText = Color(0xFF141312),
+            secondaryText = Color(0xFF403F3A),
+            menuText = Color(0xFF141312),
+            summaryText = Color(0xFF5C5A55),
             controlNormal = Color(0x8A000000),
             textDisabled = Color(0x61000000),
             statusBar = Color.White,
             navigationBar = Color.White,
             fillet = Color.White,
             isDark = false,
+            headingText = Color.Black,
+            surface = Color.White,
+            surfaceCard = Color.White,
+            surfaceSubtle = Color(0xFFE3E1DB),
+            border = Color(0x66000000),
+            accentSurface = Color.Transparent,
+            accentBorder = Color.Black,
+            info = Color.Black,
+            success = Color.Black,
+            warning = Color.Black,
+            error = Color.Black,
         )
     }
     val bg = themeStore.backgroundColor
     val bgIsLight = bg.luminance() >= 0.5f
     val bottomBg = themeStore.bottomBackground
+    val accent = themeStore.accentColor
     return AppColors(
-        accent = themeStore.accentColor,
+        accent = accent,
         background = bg,
         bottomBackground = bottomBg,
-        // 对齐 origin/quickjs arco_text_1: light #212121 / dark #F8F8F8
-        primaryText = if (bgIsLight) Color(0xFF212121) else Color(0xFFF8F8F8),
-        // 对齐 origin/quickjs arco_text_2: light #595959 / dark #CDCDCD
-        secondaryText = if (bgIsLight) Color(0xFF595959) else Color(0xFFCDCDCD),
-        // 主要菜单正文沿用 primaryText；摘要对齐 tv_text_summary/arco_text_3
-        menuText = if (bgIsLight) Color(0xFF212121) else Color(0xFFF8F8F8),
-        summaryText = Color(0xFF909090),
-        // 对齐 ate_control_normal_light(#8A000000)/dark(#B3FFFFFF)
-        controlNormal = if (bgIsLight) Color(0x8A000000) else Color(0xB3FFFFFF),
-        // 对齐 ate_text_disabled_light(#61000000)/dark(#4DFFFFFF)
-        textDisabled = if (bgIsLight) Color(0x61000000) else Color(0x4DFFFFFF),
+        // Yohaku Tier 3 (n-9) 正文默认色：60% 暖度中性灰，零冷调
+        primaryText = if (bgIsLight) Color(0xFF24231F) else Color(0xFFF0EFEB),
+        // Yohaku Tier 2 (n-7) 次要文字 / 导语 / 元数据
+        secondaryText = if (bgIsLight) Color(0xFF5C5A55) else Color(0xFFD0CEC6),
+        // 主要菜单正文沿用 n-9
+        menuText = if (bgIsLight) Color(0xFF24231F) else Color(0xFFF0EFEB),
+        // Yohaku Tier 2 (n-6) 图标 / 极小标签 / 摘要
+        summaryText = if (bgIsLight) Color(0xFF787670) else Color(0xFFA8A69F),
+        // Yohaku Tier 2 (n-5) 边框 / 占位符（绝不作正文）
+        controlNormal = if (bgIsLight) Color(0xFFA8A69F) else Color(0xFF787670),
+        // 禁用态沿用暖墨半透
+        textDisabled = if (bgIsLight) Color(0x6124231F) else Color(0x52F0EFEB),
         statusBar = themeStore.statusBarColor,
         navigationBar = themeStore.navigationBarColor,
         fillet = bottomBg,
         isDark = !bgIsLight,
+        // Yohaku Tier 3 (n-10) 标题与最高强调
+        headingText = if (bgIsLight) Color(0xFF141312) else Color(0xFFF9F8F5),
+        // Yohaku Tier 1 (n-1 / n-2 / n-3) 暖纸表面阶梯
+        surface = if (bgIsLight) Color(0xFFF9F8F5) else Color(0xFF141312),
+        surfaceCard = if (bgIsLight) Color(0xFFF0EFEB) else Color(0xFF24231F),
+        surfaceSubtle = if (bgIsLight) Color(0xFFE3E1DB) else Color(0xFF403F3A),
+        // Yohaku Ring 细边（浅 10% 炭墨 / 深 10% 纯白）
+        border = if (bgIsLight) Color(0x1A18181B) else Color(0x1AFFFFFF),
+        // Yohaku 半透主色底与描边
+        accentSurface = accent.copy(alpha = if (bgIsLight) 0.08f else 0.14f),
+        accentBorder = accent.copy(alpha = if (bgIsLight) 0.30f else 0.38f),
+        // 日本传统语义色：縹 / 若竹 / 朽葉 / 蘇芳
+        info = if (bgIsLight) Color(0xFF3D6896) else Color(0xFF7090B3),
+        success = if (bgIsLight) Color(0xFF5E9F7E) else Color(0xFF8CBEA3),
+        warning = if (bgIsLight) Color(0xFFA87A3D) else Color(0xFFC8A06B),
+        error = if (bgIsLight) Color(0xFFA64953) else Color(0xFFC8767F),
     )
 }
 

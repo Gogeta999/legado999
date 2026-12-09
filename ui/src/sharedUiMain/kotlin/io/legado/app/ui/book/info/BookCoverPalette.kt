@@ -80,15 +80,14 @@ private val PORTRAIT_CONTENT_BAND = 0.62f to 0.75f
 private val LANDSCAPE_TOP_BAR_BAND = 0.05f to 0.20f
 private val LANDSCAPE_CONTENT_BAND = 0.35f to 0.60f
 
-// 头部三档文字各映射项目既有 token (AppTheme.kt): 书名块背景只做一次亮暗判定, 三者共用;
-// 顶栏沿用 BottomButtons 同款黑白切换强度
-private val TOP_BAR_FG_ON_LIGHT_BG = Color(0xDE000000)
-private val TOP_BAR_FG_ON_DARK_BG = Color.White
-private val NAME_FG_ON_LIGHT_BG = Color(0xFF212121)       // primaryText 亮
-private val NAME_FG_ON_DARK_BG = Color(0xFFF8F8F8)        // primaryText 暗
-private val WORD_COUNT_FG_ON_LIGHT_BG = Color(0xFF595959) // secondaryText 亮
-private val WORD_COUNT_FG_ON_DARK_BG = Color(0xFFCDCDCD)  // secondaryText 暗
-private val LASTED_FG = Color(0xFF909090)                 // summaryText (不随昼夜)
+// 头部三档文字对齐 Yohaku 暖中性灰 (AppTheme.kt): 书名块背景只做一次亮暗判定, 三者共用
+private val TOP_BAR_FG_ON_LIGHT_BG = Color(0xFF141312)
+private val TOP_BAR_FG_ON_DARK_BG = Color(0xFFF9F8F5)
+private val NAME_FG_ON_LIGHT_BG = Color(0xFF141312)       // n-10 headingText 亮
+private val NAME_FG_ON_DARK_BG = Color(0xFFF9F8F5)        // n-10 headingText 暗
+private val WORD_COUNT_FG_ON_LIGHT_BG = Color(0xFF5C5A55) // n-7 secondaryText 亮
+private val WORD_COUNT_FG_ON_DARK_BG = Color(0xFFD0CEC6)  // n-7 secondaryText 暗
+private val LASTED_FG = Color(0xFF787670)                 // n-6 summaryText
 
 /** 分区均值采样 + 压暗换算 (任意尺寸 bitmap 均可)。 */
 fun sampleCoverRegions(bmp: ImageBitmap, land: Boolean): CoverRegions {

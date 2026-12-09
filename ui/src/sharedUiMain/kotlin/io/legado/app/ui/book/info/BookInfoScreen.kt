@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.info
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -708,9 +709,12 @@ private fun NameText(state: BookInfoUiState, align: TextAlign, maxLines: Int) {
     val actions = LocalBookInfoActions.current
     Text(
         text = state.book?.name ?: stringResource(Res.string.book_name),
-        // 封面取色生效时按共享亮暗判定映射 primaryText 昼夜对, 否则随主题
-        color = LocalBookCoverPalette.current?.nameFg ?: AppTheme.colors.primaryText,
-        fontSize = 20.sp,
+        // 封面取色生效时按共享亮暗判定映射 headingText 昼夜对, 否则随主题; 衬线 Medium 呈现书封权威感
+        color = LocalBookCoverPalette.current?.nameFg ?: AppTheme.colors.headingText,
+        fontFamily = DesignTokens.serifFamily,
+        fontWeight = DesignTokens.headingWeight,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
         textAlign = align,
         maxLines = maxLines,
         modifier = Modifier
@@ -979,7 +983,9 @@ private fun IntroSection(
             Text(
                 text = intro,
                 color = AppTheme.colors.secondaryText,
-                fontSize = 14.sp,
+                fontSize = 14.5.sp,
+                lineHeight = 23.sp,
+                letterSpacing = 0.2.sp,
             )
         }
         return
@@ -1083,13 +1089,15 @@ private fun IntroRichText(part: IntroTextPart, onAction: (String) -> Unit) {
     Text(
         text = text,
         color = secondary,
-        fontSize = 14.sp,
+        fontSize = 14.5.sp,
+        lineHeight = 23.sp,
+        letterSpacing = 0.2.sp,
         inlineContent = inline,
         modifier = Modifier.fillMaxWidth(),
     )
 }
 
-// ---- 底部按钮(对照 ArcoButton tintBottom / Primary.Large) ----
+// ---- 底部按钮(Yohaku Secondary 暖灰细边 + Primary 梅红实底 CTA) ----
 
 @Composable
 private fun BottomButtons(
@@ -1098,42 +1106,50 @@ private fun BottomButtons(
     modifier: Modifier,
 ) {
     val colors = AppTheme.colors
-    val bottomBg = colors.bottomBackground
-    val shelfText = if (ColorUtils.isColorLight(bottomBg.toArgb())) Color(0xDE000000)
-    else Color.White
-    Row(
-        modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(bottom = DesignTokens.spacingLg),
-    ) {
-        ArcoSolidButton(
-            text = rememberString(
-                if (state.inBookshelf) "remove_from_bookshelf"
-                else "add_to_bookshelf"
-            ),
-            bg = bottomBg,
-            textColor = shelfText,
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = DesignTokens.spacingLg, end = DesignTokens.spacingLg),
-        ) { actions.onShelfClick() }
-        ArcoSolidButton(
-            text = stringResource(Res.string.reading),
-            bg = colors.accent,
-            textColor = if (ColorUtils.isColorLight(AppTheme.colors.accent.toArgb())) Color.Black else Color.White,
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = DesignTokens.spacingLg),
-        ) { actions.onReadClick() }
+    Column(modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(DesignTokens.strokeThin)
+                .background(colors.border)
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(top = DesignTokens.spacingMd, bottom = DesignTokens.spacingLg),
+        ) {
+            YohakuActionButton(
+                text = rememberString(
+                    if (state.inBookshelf) "remove_from_bookshelf"
+                    else "add_to_bookshelf"
+                ),
+                bg = colors.surfaceCard,
+                textColor = colors.primaryText,
+                borderColor = colors.border,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = DesignTokens.spacingLg, end = DesignTokens.spacingMd),
+            ) { actions.onShelfClick() }
+            YohakuActionButton(
+                text = stringResource(Res.string.reading),
+                bg = colors.accent,
+                textColor = if (ColorUtils.isColorLight(colors.accent.toArgb())) Color.Black else Color.White,
+                borderColor = colors.accent,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = DesignTokens.spacingLg),
+            ) { actions.onReadClick() }
+        }
     }
 }
 
 @Composable
-private fun ArcoSolidButton(
+private fun YohakuActionButton(
     text: String,
     bg: Color,
     textColor: Color,
+    borderColor: Color,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -1143,11 +1159,18 @@ private fun ArcoSolidButton(
     Box(
         modifier
             .height(DesignTokens.viewHeightXl)
-            .clip(DesignTokens.shapeDefault)
+            .clip(DesignTokens.buttonShape)
             .background(realBg)
+            .border(DesignTokens.strokeThin, borderColor, DesignTokens.buttonShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = textColor, fontSize = 14.sp, maxLines = 1)
+        Text(
+            text = text,
+            color = textColor,
+            fontWeight = DesignTokens.headingWeight,
+            fontSize = 14.5.sp,
+            maxLines = 1,
+        )
     }
 }

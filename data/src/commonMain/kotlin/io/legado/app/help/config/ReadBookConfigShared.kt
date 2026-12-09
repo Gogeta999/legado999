@@ -899,21 +899,17 @@ class ReadBookConfigShared(private val prefs: PreferenceProvider) {
  *
  * 不包含 Drawable / Bitmap / File 操作，背景图渲染由各平台 UI 自行完成。
  *
- * # 排版字段的默认值 = 内置主题「微信读书」
+ * # 排版字段的默认值 = 内置默认主题「Kami」
  *
- * 字号 / 字距 / 行距 / 段距 / 边距 / 页眉页脚这一整套是内置主题「微信读书」的
+ * 字号 / 字距 / 行距 / 段距 / 边距 / 页眉页脚这一整套是内置默认主题「Kami」的
  * 唯一代码模板；[ReadConfigDefaults] 的 JSON 首项只需保留名称并继承这些字段默认值。
  * 存量用户不受影响（他们读已落盘的 `readConfig.json`）。
- *
- * 行距与段距的取值略低于 W3C clreq 7.1.1.5 的印刷建议区间（行距 = 字号的 50%–100%），
- * 规范同时写明「行长较短或字号较小时行距设定也会相对较小」，手机屏属该情形；
- * 用户可在阅读设置里自行调高。
  */
 @Serializable
 data class ReadStyleConfig(
     var name: String = "",
-    var bgStr: String = "#ffc0edc6",// 白天背景
-    var bgStrNight: String = "#000000",// 夜间背景
+    var bgStr: String = "#EEEEEE",// 白天背景 (Kami)
+    var bgStrNight: String = "#3B4252",// 夜间背景 (Kami Nord 暗蓝灰)
     var bgStrEInk: String = "#FFFFFF",// EInk 背景
     var bgAlpha: Int = 100,// 背景透明度
     var bgType: Int = 0,// 白天背景类型 0:颜色 1:assets图片 2:其它图片
@@ -922,44 +918,44 @@ data class ReadStyleConfig(
     var darkStatusIcon: Boolean = true,
     var darkStatusIconNight: Boolean = false,
     var darkStatusIconEInk: Boolean = true,
-    @SerialName("textColor") var textColorStr: String = "#ff0b0b0b",
-    @SerialName("textColorNight") var textColorStrNight: String = "#ADADAD",
+    @SerialName("textColor") var textColorStr: String = "#3E3D3B",
+    @SerialName("textColorNight") var textColorStrNight: String = "#ffd8dee9",
     @SerialName("textColorEInk") var textColorStrEInk: String = "#000000",
     var pageAnim: Int = 0,// 翻页动画
-    var pageAnimEInk: Int = PageAnim.noAnim,
+    var pageAnimEInk: Int = PageAnim.scrollPageAnim,
     var textFont: String = "",// 字体
     var textBold: Int = 0,// 是否粗体字 0:正常 1:粗体 2:细体
-    var textSize: Int = 24,// 文字大小
-    var letterSpacing: Float = 0f,// 字间距（em）；0 = 密排，对应 clreq 6.3.1 「字符外框彼此紧贴」
-    var lineSpacingExtra: Int = 10,// 行高乘数 ×10（行距 = 行盒高 × 本值/10）
-    var paragraphSpacing: Int = 6,// 段距 ×10（额外留白 = 行盒高 × 本值/10）
+    var textSize: Int = 18,// 文字大小 (Kami)
+    var letterSpacing: Float = 0.08f,// 字间距（em）
+    var lineSpacingExtra: Int = 11,// 行高乘数 ×10（行距 = 行盒高 × 本值/10）
+    var paragraphSpacing: Int = 2,// 段距 ×10（额外留白 = 行盒高 × 本值/10）
     var titleMode: Int = 0,// 标题位置 0:居左 1:居中 2:隐藏
-    var titleSize: Int = 4,// 标题字号增量（sp，叠在正文字号上）
+    var titleSize: Int = 0,// 标题字号增量（sp，叠在正文字号上）
     var titleTopSpacing: Int = 0,
     var titleBottomSpacing: Int = 0,
     var paragraphIndent: String = "　　",// 段落缩进（clreq 6.2.1.1：中文出版以两个汉字为标准）
     var underline: Boolean = false,// 下划线
-    var paddingBottom: Int = 4,
-    var paddingLeft: Int = 22,
-    var paddingRight: Int = 22,
-    var paddingTop: Int = 5,
+    var paddingBottom: Int = 6,
+    var paddingLeft: Int = 16,
+    var paddingRight: Int = 16,
+    var paddingTop: Int = 6,
     var headerPaddingBottom: Int = 0,
-    var headerPaddingLeft: Int = 19,
+    var headerPaddingLeft: Int = 16,
     var headerPaddingRight: Int = 16,
-    var headerPaddingTop: Int = 10,
-    var footerPaddingBottom: Int = 10,
-    var footerPaddingLeft: Int = 13,
-    var footerPaddingRight: Int = 17,
-    var footerPaddingTop: Int = 0,
-    var showHeaderLine: Boolean = true,
+    var headerPaddingTop: Int = 0,
+    var footerPaddingBottom: Int = 6,
+    var footerPaddingLeft: Int = 16,
+    var footerPaddingRight: Int = 16,
+    var footerPaddingTop: Int = 6,
+    var showHeaderLine: Boolean = false,
     var showFooterLine: Boolean = true,
-    var tipHeaderLeft: Int = ReadTipConfigShared.chapterTitle,
+    var tipHeaderLeft: Int = ReadTipConfigShared.time,
     var tipHeaderMiddle: Int = ReadTipConfigShared.none,
-    var tipHeaderRight: Int = ReadTipConfigShared.time,
-    var tipFooterLeft: Int = ReadTipConfigShared.bookName,
+    var tipHeaderRight: Int = ReadTipConfigShared.battery,
+    var tipFooterLeft: Int = ReadTipConfigShared.chapterTitle,
     var tipFooterMiddle: Int = ReadTipConfigShared.none,
     var tipFooterRight: Int = ReadTipConfigShared.pageAndTotal,
-    var tipColor: Int = -10461088,
+    var tipColor: Int = 0,
     var tipDividerColor: Int = -1,
     var headerMode: Int = 0,
     var footerMode: Int = 0,
@@ -988,8 +984,8 @@ data class ReadStyleConfig(
 
     private fun initColorInt() {
         textColorIntEInk = parseColorOr(textColorStrEInk, 0xFF000000.toInt())
-        textColorIntNight = parseColorOr(textColorStrNight, 0xFFADADAD.toInt())
-        textColor = parseColorOr(textColorStr, 0xFF0B0B0B.toInt())
+        textColorIntNight = parseColorOr(textColorStrNight, 0xFFD8DEE9.toInt())
+        textColor = parseColorOr(textColorStr, 0xFF3E3D3B.toInt())
         initColorInt = true
     }
 
@@ -1091,11 +1087,11 @@ data class ReadStyleConfig(
     fun migrateLegacyBuiltInBg() {
         if (bgType == 1) {
             bgType = 0
-            bgStr = "#ffc0edc6"
+            bgStr = "#EEEEEE"
         }
         if (bgTypeNight == 1) {
             bgTypeNight = 0
-            bgStrNight = "#000000"
+            bgStrNight = "#3B4252"
         }
         if (bgTypeEInk == 1) {
             bgTypeEInk = 0
@@ -1103,11 +1099,11 @@ data class ReadStyleConfig(
         }
     }
 
-    /** 当前模式清除图片背景后的默认纯色 (对照字段默认值: 白天浅绿 / 夜间纯黑 / E-Ink 白)。 */
+    /** 当前模式清除图片背景后的默认纯色 (对照字段默认值: Kami 浅灰 / Nord 暗蓝灰 / E-Ink 白)。 */
     fun defaultCurBgStr(): String = when {
         isEInk -> "#FFFFFF"
-        isNight -> "#000000"
-        else -> "#ffc0edc6"
+        isNight -> "#3B4252"
+        else -> "#EEEEEE"
     }
 
     /**

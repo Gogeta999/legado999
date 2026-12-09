@@ -1,10 +1,10 @@
 package io.legado.app.ui.compose.component
 
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -53,6 +53,7 @@ import io.legado.app.ui.compose.platform.BackLayerHandler
 import io.legado.app.ui.compose.platform.LocalOverlayTopInset
 import io.legado.app.ui.compose.theme.AppTheme
 import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
+import io.legado.app.ui.compose.theme.LocalEInk
 import kotlin.math.max
 import kotlin.math.min
 
@@ -137,23 +138,21 @@ private fun MenuContainer(
     onKeyEvent: (KeyEvent) -> Boolean = { false },
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 打开/关闭动画, 与 material DropdownMenu 一致 (缩放 + 淡入淡出)
+    val eInk = LocalEInk.current
     val transition = rememberTransition(expandedStates, "DropDownMenu")
     val scale by transition.animateFloat(
         transitionSpec = {
             if (false isTransitioningTo true) {
-                // Dismissed to expanded
-                tween(durationMillis = 120, easing = LinearOutSlowInEasing)
+                tween(durationMillis = DesignTokens.yohakuDurationShort, easing = DesignTokens.yohakuEasing)
             } else {
-                // Expanded to dismissed
                 tween(durationMillis = 1, delayMillis = 74)
             }
         }
-    ) { if (it) 1f else 0.8f }
+    ) { if (it) 1f else 0.94f }
     val alpha by transition.animateFloat(
         transitionSpec = {
             if (false isTransitioningTo true) {
-                tween(durationMillis = 30)
+                tween(durationMillis = DesignTokens.yohakuDurationShort, easing = DesignTokens.yohakuEasing)
             } else {
                 tween(durationMillis = 75)
             }
@@ -163,15 +162,16 @@ private fun MenuContainer(
         modifier = modifier
             .onKeyEvent(onKeyEvent)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                this.alpha = alpha
+                scaleX = if (eInk) 1f else scale
+                scaleY = if (eInk) 1f else scale
+                this.alpha = if (eInk) 1f else alpha
                 transformOrigin = transformOriginState.value
             },
-        shape = AppTheme.DesignTokens.shapeDefault,
+        shape = DesignTokens.shapeMd,
         color = AppTheme.colors.bottomBackground,
-        // material DropdownMenu 默认阴影: MenuElevation=8dp, 阴影色走默认 (不透明黑)
-        elevation = 8.dp,
+        border = BorderStroke(DesignTokens.strokeThin, AppTheme.colors.border),
+        // Yohaku Ring & Whisper: 1dp 细边 + 极轻浮影，替代 8dp 硬投影
+        elevation = if (eInk) 0.dp else 2.dp,
     ) {
         Column(
             modifier = Modifier

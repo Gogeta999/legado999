@@ -1,6 +1,7 @@
 package io.legado.app.ui.bookshelf
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +24,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
@@ -42,7 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -549,15 +549,13 @@ fun BookshelfTopBar(content: @Composable RowScope.() -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             content = content,
         )
-        if (eInk) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(colors.secondaryText.copy(alpha = 0.4f))
-                    .align(Alignment.BottomStart),
-            )
-        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(DesignTokens.strokeThin)
+                .background(colors.border)
+                .align(Alignment.BottomStart),
+        )
     }
 }
 
@@ -617,59 +615,79 @@ private fun ShelfMenuItem(textKey: String, onClick: () -> Unit) {
 
 // ---- 条目 ----
 
-/** 复刻 BadgeView: 11sp/最小 16dp/8dp 圆角, 高亮 accent 否则 darker_gray(#AAAAAA), 0 隐藏.
- * 文字色按底色亮度判黑白 (对齐原版 BadgeView.setTextColor(isColorLight(badgeColor))). */
+/**
+ * Yohaku 未读章节徽标：6dp 圆角 (shapeTag) + 等宽数字 (tabular-nums)。
+ * 有更新高亮采用梅红半透底 + 30% 细边 + 梅红字（E-Ink 走纯黑底白字）；常态采用暖灰 Tier 1 (n-3) 底 + n-7 字，守住 ≤ 5% 主色克制。
+ */
 @Composable
 fun UnreadBadge(count: Int, highlight: Boolean, modifier: Modifier = Modifier) {
     if (count <= 0) return
     val colors = AppTheme.colors
-    val bg = if (highlight) colors.accent else Color(0xAAAAAAAA)
+    val eInk = LocalEInk.current
+    val bg = when {
+        highlight && eInk -> colors.accent
+        highlight -> colors.accentSurface
+        else -> colors.surfaceSubtle
+    }
+    val borderColor = when {
+        highlight && eInk -> colors.accent
+        highlight -> colors.accentBorder
+        else -> colors.border
+    }
+    val fg = when {
+        highlight && eInk -> if (bg.luminance() >= 0.5f) Color.Black else Color.White
+        highlight -> colors.accent
+        else -> colors.secondaryText
+    }
     Box(
         modifier
-            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-            .background(bg, DesignTokens.shapeDefault)
+            .defaultMinSize(minWidth = 18.dp, minHeight = 16.dp)
+            .background(bg, DesignTokens.shapeTag)
+            .border(DesignTokens.strokeHairline, borderColor, DesignTokens.shapeTag)
             .padding(horizontal = 5.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             "$count",
-            color = if (bg.luminance() >= 0.5f) Color.Black else Color.White,
-            fontSize = 11.sp,
+            color = fg,
+            style = TextStyle(
+                fontSize = 11.sp,
+                fontWeight = if (highlight) DesignTokens.headingWeight else null,
+                fontFeatureSettings = "tnum",
+            ),
         )
     }
 }
 
-/** 复刻 LabelsBar/AccentBgTextView: accent 底 2dp 圆角标签, 文字按底色亮度判黑白
- * (对齐原版 setTextColor(isColorLight(accentColor))) */
+/**
+ * Yohaku 分类标签：bg-neutral-2 (surfaceCard) + 1dp 细边 + 6dp 圆角 + n-7 文字。
+ * 不再用大面积实心 accent 铺满书架列表，把主色克制留给真正需要聚焦的更新锚点。
+ */
 @Composable
 fun KindLabels(kinds: List<String>) {
     val colors = AppTheme.colors
-    val textColor = if (colors.accent.luminance() >= 0.5f) Color.Black else Color.White
-    Row {
+    Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
         kinds.forEach { kind ->
             Text(
                 text = kind,
-                color = textColor,
-                fontSize = 12.sp,
+                color = colors.secondaryText,
+                fontSize = 11.5.sp,
                 maxLines = 1,
                 modifier = Modifier
-                    .padding(end = 2.dp)
-                    .background(colors.accent, KindLabelShape)
-                    .padding(horizontal = 3.dp),
+                    .background(colors.surfaceCard, DesignTokens.shapeTag)
+                    .border(DesignTokens.strokeHairline, colors.border, DesignTokens.shapeTag)
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
             )
         }
     }
 }
-
-/** 标签圆角: 预建一份, 免得每个标签每次重组都 new 一个 shape */
-private val KindLabelShape = RoundedCornerShape(2.dp)
 
 @Composable
 fun ShelfRowIcon(painterKey: String) {
     Icon(
         painter = rememberPainter(painterKey),
         contentDescription = null,
-        tint = AppTheme.colors.secondaryText,
+        tint = AppTheme.colors.summaryText,
         modifier = Modifier.size(18.dp).padding(horizontal = 2.dp),
     )
 }
@@ -729,8 +747,9 @@ fun ShelfListItem(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = book.name,
-                    color = colors.primaryText,
-                    fontSize = 16.sp,
+                    color = colors.headingText,
+                    fontWeight = DesignTokens.headingWeight,
+                    fontSize = 15.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = DesignTokens.spacingXs),
@@ -872,8 +891,9 @@ fun ShelfGridItem(
             }
             Text(
                 text = book.name,
-                color = colors.primaryText,
-                fontSize = 12.sp,
+                color = colors.headingText,
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -914,13 +934,12 @@ fun ShelfGridItem(
 }
 
 /**
- * 视频卡片, 对照 item_explore_video/bindVideoCard: 16:9 封面+粗体标题+分类+作者, 书架标记叠加封面左上。
+ * 视频卡片, 对照 item_explore_video/bindVideoCard: 16:9 封面+标题+分类+作者, 书架标记叠加封面左上。
  *
  * @param inBookshelf 书架标记: null = 不显示 (书架内每条都已入库, 逐条亮是噪音, 对照原版
  *   showBookshelfBadge=false); 非书架界面 (探索展示/搜索结果) 传该书真实书架态, 对照原版
  *   bindVideoCard 的 showBookshelfBadge && isInBookshelf。
  */
-private val ShelfInBookshelfDotColor = Color(0xFF43A047)
 
 /**
  * 视频卡片 (对照 item_explore_video.xml / bindVideoCard):
@@ -970,14 +989,14 @@ fun ShelfVideoItem(
                     Modifier
                         .padding(end = DesignTokens.spacingXs)
                         .size(8.dp)
-                        .background(ShelfInBookshelfDotColor, CircleShape),
+                        .background(colors.success, CircleShape),
                 )
             }
             Text(
                 text = book.name,
-                color = colors.primaryText,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
+                color = colors.headingText,
+                fontSize = 13.5.sp,
+                fontWeight = DesignTokens.headingWeight,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
@@ -1091,9 +1110,9 @@ fun GroupVideoItem(
         }
         Text(
             text = group.groupName,
-            color = colors.primaryText,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
+            color = colors.headingText,
+            fontSize = 13.5.sp,
+            fontWeight = DesignTokens.headingWeight,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = DesignTokens.spacingDefault),
@@ -1146,13 +1165,14 @@ fun ShelfExploreListItem(
                     Box(
                         Modifier
                             .size(8.dp)
-                            .background(ShelfInBookshelfDotColor, CircleShape),
+                            .background(colors.success, CircleShape),
                     )
                 }
                 Text(
                     text = book.name,
-                    color = colors.primaryText,
-                    fontSize = 16.sp,
+                    color = colors.headingText,
+                    fontWeight = DesignTokens.headingWeight,
+                    fontSize = 15.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier

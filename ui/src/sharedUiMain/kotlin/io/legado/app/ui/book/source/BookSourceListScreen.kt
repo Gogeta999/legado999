@@ -34,7 +34,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -541,8 +540,9 @@ private fun ReorderableCollectionItemScope.BookSourceItem(
                 if (errorMsg.isNotEmpty()) {
                     Text(
                         text = errorMsg,
-                        color = Color(0xFFE53935),
-                        fontSize = 12.sp,
+                        color = colors.error,
+                        fontFamily = DesignTokens.monoFamily,
+                        fontSize = 11.5.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -573,7 +573,7 @@ private fun ReorderableCollectionItemScope.BookSourceItem(
                         modifier = Modifier.size(24.dp),
                     )
                 }
-                // 发现入口开关状态点: 绿=启用/红=禁用, 无发现地址不显示 (对照 iv_explore 约束 iv_menu_more 右上角)
+                // 发现入口开关状态点: Yohaku 日本传统色 若竹(启用) / 蘇芳(禁用)
                 if (item.hasExploreUrl) {
                     Box(
                         Modifier
@@ -581,7 +581,7 @@ private fun ReorderableCollectionItemScope.BookSourceItem(
                             .padding(end = DesignTokens.spacingXs)
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (item.enabledExplore) Color(0xFF43A047) else Color(0xFFE53935)),
+                            .background(if (item.enabledExplore) colors.success else colors.error),
                     )
                 }
                 BookSourceItemMenu(
@@ -601,13 +601,17 @@ private fun ReorderableCollectionItemScope.BookSourceItem(
                 )
             }
         }
-        // 校验进度文案 + 转圈 (对照 iv_debug_text/iv_progressBar)
+        // 校验进度文案 + 转圈 (等宽展示校验状态)
         if (debugMsg.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.padding(horizontal = DesignTokens.spacingLg),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = debugMsg,
                     color = colors.secondaryText,
-                    fontSize = 12.sp,
+                    fontFamily = DesignTokens.monoFamily,
+                    fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -701,7 +705,8 @@ private fun BookSourceIcon(
         Modifier
             .size(DesignTokens.viewHeightXl)
             .clip(DesignTokens.shapeDefault)
-            .background(colors.fillet),
+            .background(colors.surfaceCard)
+            .border(DesignTokens.strokeThin, colors.border, DesignTokens.shapeDefault),
         contentAlignment = Alignment.Center,
     ) {
         val loaded = bitmap
@@ -716,6 +721,8 @@ private fun BookSourceIcon(
             Text(
                 text = firstChar,
                 color = colors.secondaryText,
+                fontFamily = DesignTokens.serifFamily,
+                fontWeight = DesignTokens.headingWeight,
                 fontSize = 18.sp,
                 maxLines = 1,
             )
@@ -723,7 +730,7 @@ private fun BookSourceIcon(
     }
 }
 
-/** 底部校验进度卡 (对照 view_check_source_progress: card_background + 转圈 + 文案 + 取消)。 */
+/** 底部校验进度卡：Yohaku 12dp 圆角 + 1dp 细边 + 等宽进度文案。 */
 @Composable
 private fun CheckSourceProgress(msg: String, onCancel: () -> Unit) {
     val colors = AppTheme.colors
@@ -731,9 +738,9 @@ private fun CheckSourceProgress(msg: String, onCancel: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingDefault)
-            .clip(DesignTokens.shapeDefault)
+            .clip(DesignTokens.shapeMd)
             .background(colors.bottomBackground)
-            .border(DesignTokens.strokeHairline, colors.secondaryText.copy(alpha = 0.2f), DesignTokens.shapeDefault)
+            .border(DesignTokens.strokeThin, colors.border, DesignTokens.shapeMd)
             .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingMd),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingDefault),
@@ -745,7 +752,8 @@ private fun CheckSourceProgress(msg: String, onCancel: () -> Unit) {
         Text(
             text = msg,
             color = colors.primaryText,
-            fontSize = 14.sp,
+            fontFamily = DesignTokens.monoFamily,
+            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -753,6 +761,7 @@ private fun CheckSourceProgress(msg: String, onCancel: () -> Unit) {
         Text(
             text = stringResource(Res.string.cancel),
             color = colors.accent,
+            fontWeight = DesignTokens.headingWeight,
             fontSize = 14.sp,
             modifier = Modifier.clickable { onCancel() },
         )

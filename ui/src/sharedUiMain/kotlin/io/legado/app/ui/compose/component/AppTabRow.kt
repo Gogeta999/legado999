@@ -1,6 +1,7 @@
 package io.legado.app.ui.compose.component
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.ScrollableState
@@ -27,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.dp
+import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 import io.legado.app.ui.compose.theme.LocalEInk
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterNotNull
@@ -149,8 +151,14 @@ fun AppScrollTabRow(
     // 每 tab 的 x/宽(px)，onPlaced 回填
     val positions = remember(tabCount) { mutableStateListOf(*Array(tabCount) { TabPos() }) }
     val target = positions.getOrNull(selectedIndex) ?: TabPos()
-    val animX by animateFloatAsState(target.x, label = "tabIndicatorX")
-    val animW by animateFloatAsState(target.w, label = "tabIndicatorW")
+    val indicatorSpec = remember {
+        tween<Float>(
+            durationMillis = DesignTokens.yohakuDurationDefault,
+            easing = DesignTokens.yohakuEasing,
+        )
+    }
+    val animX by animateFloatAsState(target.x, animationSpec = indicatorSpec, label = "tabIndicatorX")
+    val animW by animateFloatAsState(target.w, animationSpec = indicatorSpec, label = "tabIndicatorW")
     // 选中变化时滚入可视区(对照 TabLayout 自动滚动)；等 onPlaced 回填后只滚一次。
     // key 补 tabCount: positions 以 tabCount 重建, 否则 effect 挂在旧实例的 flow 上永远等不到回填
     LaunchedEffect(selectedIndex, tabCount) {

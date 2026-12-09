@@ -1,10 +1,12 @@
 package io.legado.app.ui.compose.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -16,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.legado.app.ui.compose.theme.AppTheme
 import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 import legado.ui.generated.resources.Res
@@ -152,16 +155,32 @@ fun <T> RuleManageScaffold(
                         },
                     ) { entry ->
                         when (entry) {
-                            is Entry.Header -> Text(
-                                text = entry.text,
-                                color = AppTheme.colors.accent,
-                                modifier = Modifier
+                            is Entry.Header -> Column(
+                                Modifier
                                     .fillMaxWidth()
                                     .padding(
-                                        horizontal = DesignTokens.spacingDefault,
-                                        vertical = DesignTokens.spacingXs,
+                                        start = DesignTokens.spacingMd,
+                                        end = DesignTokens.spacingMd,
+                                        top = DesignTokens.spacingMd,
+                                        bottom = DesignTokens.spacingXs,
                                     ),
-                            )
+                            ) {
+                                Text(
+                                    text = entry.text,
+                                    color = AppTheme.colors.accent,
+                                    fontFamily = DesignTokens.monoFamily,
+                                    fontWeight = DesignTokens.headingWeight,
+                                    fontSize = 12.sp,
+                                    letterSpacing = 0.6.sp,
+                                )
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = DesignTokens.spacingXs)
+                                        .height(DesignTokens.strokeThin)
+                                        .background(AppTheme.colors.border)
+                                )
+                            }
 
                             is Entry.Row -> ReorderableItem(
                                 state = reorderState,

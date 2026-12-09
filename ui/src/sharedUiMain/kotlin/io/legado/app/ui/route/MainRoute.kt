@@ -42,7 +42,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -648,8 +650,7 @@ private fun HomeSectionBlock(
     val stableOnMoreClick: () -> Unit = remember { { currentOnMoreClick.value() } }
     // 区块身份 (同页多个展示项可能含同一本书, 必须分开配对); tab 已按 tab 分页, 无需入 id
     val blockId = "home-${section.id}"
-    // 对照 SectionHolder.root: 每个展示项上下留白 (top default=8 / bottom xs=4)
-    Column(Modifier.fillMaxWidth().padding(top = DesignTokens.spacingDefault, bottom = DesignTokens.spacingXs)) {
+    Column(Modifier.fillMaxWidth().padding(top = DesignTokens.spacingXs, bottom = DesignTokens.spacingXs)) {
         SectionTitleRow(section.title, stableOnMoreClick)
         ExploreOptionsRow(
             options = options,
@@ -658,6 +659,7 @@ private fun HomeSectionBlock(
             onMultiSelect = stableOnOptionsSelect,
             onReset = stableOnOptionReset,
         )
+        Box(Modifier.height(DesignTokens.spacingXs))
         when {
             invalidated -> SectionStateText(
                 text = stringResource(Res.string.explore_option_invalidated),
@@ -756,7 +758,8 @@ private fun HomeRankList(
     onBookLongClick: (SearchBook, String?) -> Unit,
     blockId: String,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.spacingDefault)) {
+    val colors = AppTheme.colors
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.spacingLg)) {
         val isWide = maxWidth >= AppTheme.DesignTokens.wideScreenMinWidth
         if (isWide) {
             val displayBooks = books.take(10)
@@ -765,15 +768,20 @@ private fun HomeRankList(
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     leftBooks.forEachIndexed { index, book ->
-                        // 共享配对身份按条目下发 (被点的封面 = 出发端, token 由页面+区块+条目派生)
                         val binding = rememberSharedCoverSourceBinding(book.bookUrl, blockId)
                         HomeRankItem(index + 1, book, true, onBookClick, onBookLongClick, binding)
+                        if (index < leftBooks.lastIndex) {
+                            HomeRankDivider(colors.border)
+                        }
                     }
                 }
-                Column(Modifier.weight(1f).padding(start = DesignTokens.spacingDefault)) {
+                Column(Modifier.weight(1f).padding(start = DesignTokens.spacingXl)) {
                     rightBooks.forEachIndexed { index, book ->
                         val binding = rememberSharedCoverSourceBinding(book.bookUrl, blockId)
                         HomeRankItem(index + 6, book, true, onBookClick, onBookLongClick, binding)
+                        if (index < rightBooks.lastIndex) {
+                            HomeRankDivider(colors.border)
+                        }
                     }
                 }
             }
@@ -783,23 +791,33 @@ private fun HomeRankList(
                 displayBooks.forEachIndexed { index, book ->
                     val binding = rememberSharedCoverSourceBinding(book.bookUrl, blockId)
                     HomeRankItem(index + 1, book, true, onBookClick, onBookLongClick, binding)
+                    if (index < displayBooks.lastIndex) {
+                        HomeRankDivider(colors.border)
+                    }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun HomeRankDivider(borderColor: Color) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 36.dp)
+            .height(DesignTokens.strokeHairline)
+            .background(borderColor.copy(alpha = borderColor.alpha * 0.6f)),
+    )
+}
+
 /**
  * 四行样式 (对照 FourColumnAdapter): 书籍按 4 本一列切块, 每列最多 4 本;
  * 每列内部走无序号的 [HomeRankItem] (原版 FourColumnVH 内嵌 RankBookAdapter(showRank=false))。
- * 页级滑动复用 Compose Foundation 的 HorizontalPager: 一页一列 4 本, 列宽 220dp, 水平 padding
- * 保持现有间距, 末列完整可见; 自身拖动/惯性/吸附/中断走库的 PagerDefaults.flingBehavior +
- * PagerSnapDistance.atMost(1) 只限制释放后的 fling 惯性目标; 低速松手（包括手指已拖过多列）
- * 按库的位置阈值落列, 不再自写减速曲线或停止后二次吸附。
- * 普通竖向滚轮按原倍率横移, 连续累积位移, 停止时保留实际偏移、不吸附。
- * 到头后继续同方向横滑时, 剩余拖动与抬手速度经同轴嵌套连接交给 Home 分组 pager。
+ * 页级滑动复用 Compose Foundation 的 HorizontalPager: 一页一列 4 本, 列宽 228dp + 列距 16dp,
+ * 避免长书名与下一列封面粘连, 左侧 16dp 与栏标题对齐。
  */
-private val HomeFourColumnWidth = 220.dp
+private val HomeFourColumnWidth = 228.dp
 private val HomeFourColumnPageSize = PageSize.Fixed(HomeFourColumnWidth)
 
 @Composable
@@ -822,7 +840,8 @@ private fun HomeFourRow(
     HorizontalPager(
         state = pagerState,
         pageSize = HomeFourColumnPageSize,
-        contentPadding = PaddingValues(horizontal = DesignTokens.spacingDefault),
+        pageSpacing = DesignTokens.spacingLg,
+        contentPadding = PaddingValues(horizontal = DesignTokens.spacingLg),
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
@@ -843,7 +862,7 @@ private fun HomeFourRow(
     }
 }
 
-/** 单条排行/四行条目 (对照 item_home_rank_book.xml: 序号 28dp + 70dp 封面 + 书名/作者) */
+/** 单条排行/四行条目: Yohaku 刊物排版（衬线等宽序号 + 细边封面 + 清晰层级） */
 @Composable
 private fun HomeRankItem(
     rank: Int,
@@ -860,31 +879,35 @@ private fun HomeRankItem(
         Modifier
             .listItemFocus()
             .fillMaxWidth()
+            .clip(DesignTokens.shapeDefault)
             .combinedClickable(
                 onClick = { onBookClick(book, coverBinding?.pageToken) },
                 onLongClick = { onBookLongClick(book, coverBinding?.pageToken) },
             )
-            .padding(vertical = DesignTokens.spacingXs),
+            .padding(vertical = if (showRank) 7.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showRank) {
-            // 对照 RankBookVH: 前 3 名红/橙/黄, 其余摘要色
+            // Yohaku 刊物序号: 衬线体 + tabular-nums + Medium; 仅第 1 名点缀主色(藤紫), 2-3 深墨, 其余柔和摘要灰
             Text(
-                text = "$rank",
+                text = rank.toString().padStart(2, '0'),
                 color = when (rank) {
-                    1 -> Color(0xFFE53935)
-                    2 -> Color(0xFFF57C00)
-                    3 -> Color(0xFFFBC02D)
-                    else -> colors.secondaryText
+                    1 -> colors.accent
+                    2, 3 -> colors.headingText
+                    else -> colors.summaryText
                 },
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
+                style = TextStyle(
+                    fontFamily = DesignTokens.serifFamily,
+                    fontWeight = DesignTokens.headingWeight,
+                    fontSize = 17.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                textAlign = TextAlign.Start,
                 modifier = Modifier.width(28.dp),
             )
         }
-        // 封面固定 70dp 高 (对照 XML iv_cover height=70dp), 恒 NOVEL 比例
-        Box(Modifier.height(70.dp).padding(start = if (showRank) DesignTokens.spacingDefault else 0.dp)) {
+        val coverHeight = if (showRank) 76.dp else 70.dp
+        Box(Modifier.height(coverHeight).padding(start = if (showRank) DesignTokens.spacingDefault else 0.dp)) {
             // 本条目绑定的作用域限定在本封面上 (与点击回调拿到的同一个 token)
             if (coverBinding == null) {
                 LocalBookCoverSlot.current(book.toCoverBook(), Modifier.fillMaxHeight(), CoverSlotRatio.NOVEL, 0)
@@ -899,22 +922,28 @@ private fun HomeRankItem(
                 }
             }
         }
-        Column(Modifier.weight(1f).padding(start = DesignTokens.spacingMd)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(start = DesignTokens.spacingMd, end = DesignTokens.spacingXs),
+        ) {
             Text(
                 text = book.name,
-                color = colors.primaryText,
-                fontSize = 14.sp,
+                color = colors.headingText,
+                fontSize = if (showRank) 14.5.sp else 14.sp,
+                fontWeight = DesignTokens.headingWeight,
+                lineHeight = if (showRank) 20.sp else 19.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (book.author.isNotBlank()) {
                 Text(
                     text = book.getRealAuthor(),
-                    color = colors.secondaryText,
+                    color = colors.summaryText,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = DesignTokens.spacingXs),
                 )
             }
         }
@@ -1018,14 +1047,16 @@ private fun HomeInfiniteGridCard(
                 )
                 Text(
                     text = book.name,
-                    color = colors.primaryText,
-                    fontSize = 12.sp,
+                    color = colors.headingText,
+                    fontSize = 13.sp,
+                    fontWeight = DesignTokens.headingWeight,
+                    lineHeight = 18.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = DesignTokens.spacingDefault),
+                        .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingXs),
                 )
             }
         }

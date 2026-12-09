@@ -15,9 +15,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.constant.BottomNavTag
 import io.legado.app.ui.compose.platform.LocalThemeStoreProvider
-import io.legado.app.ui.compose.platform.rememberColor
 import io.legado.app.ui.compose.platform.rememberPainter
 import io.legado.app.ui.compose.platform.rememberString
+import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 
 /**
  * 主界面导航配色 (底栏 [MainBottomBar] 与侧栏 [MainNavRail] 共用)。
@@ -38,10 +38,8 @@ internal fun rememberMainNavColors(): MainNavColors {
         if (bg.isNullOrBlank()) themeStore.bottomBackground else themeStore.backgroundColor
     // 对齐 ColorUtils.isColorLight: luminance >= 0.5 视为浅色背景
     val textIsDark = bgForTextCalc.luminance() >= 0.5f
-    // 对齐 getSecondaryTextColor(isDark): isDark=true→md_light_secondary, false→md_dark_primary_text
-    val itemColor = rememberColor(
-        if (textIsDark) "md_light_secondary" else "md_dark_primary_text"
-    )
+    // Yohaku Tier 2 (n-6) 暖灰图标色：浅底 #787670 / 深底 #A8A69F，降低未选态视觉噪音
+    val itemColor = if (textIsDark) Color(0xFF787670) else Color(0xFFA8A69F)
     return MainNavColors(barColor, itemColor, themeStore.accentColor)
 }
 
@@ -88,7 +86,8 @@ internal fun MainNavItem(
             Text(
                 text = label,
                 color = tint,
-                fontSize = 12.sp,
+                fontWeight = if (selected) DesignTokens.headingWeight else null,
+                fontSize = 11.5.sp,
                 maxLines = 1,
             )
         }

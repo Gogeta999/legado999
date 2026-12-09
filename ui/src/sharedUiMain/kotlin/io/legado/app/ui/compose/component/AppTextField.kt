@@ -391,15 +391,15 @@ internal val AppFieldColors: TextFieldColors
             disabledTextColor = colors.textDisabled,
             backgroundColor = Color.Transparent, // boxBackgroundMode=none: 容器透明无填充
             cursorColor = colors.accent,
-            errorCursorColor = DesignTokens.arcoDanger,
+            errorCursorColor = colors.error,
             focusedIndicatorColor = colors.accent,
             unfocusedIndicatorColor = colors.controlNormal,
             disabledIndicatorColor = colors.textDisabled,
-            errorIndicatorColor = DesignTokens.arcoDanger,
+            errorIndicatorColor = colors.error,
             focusedLabelColor = colors.accent,
-            unfocusedLabelColor = colors.accent,
+            unfocusedLabelColor = colors.secondaryText,
             disabledLabelColor = colors.textDisabled,
-            errorLabelColor = DesignTokens.arcoDanger,
+            errorLabelColor = colors.error,
             placeholderColor = colors.controlNormal,
             disabledPlaceholderColor = colors.textDisabled,
         )
@@ -502,7 +502,7 @@ internal fun AppTextFieldImpl(
             if (isError && !errorMessage.isNullOrEmpty()) {
                 Text(
                     text = errorMessage,
-                    color = DesignTokens.arcoDanger,
+                    color = AppTheme.colors.error,
                     fontSize = 12.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
