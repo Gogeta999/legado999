@@ -1,141 +1,131 @@
-# [English](English.md) [中文](README.md)
-
-[![icon_android](https://github.com/gedoor/gedoor.github.io/blob/master/static/img/legado/icon_android.png)](https://play.google.com/store/apps/details?id=io.legado.play.release)
-<a href="https://jb.gg/OpenSourceSupport" target="_blank">
-<img width="24" height="24" src="https://resources.jetbrains.com/storage/products/company/brand/logos/jb_beam.svg?_gl=1*135yekd*_ga*OTY4Mjg4NDYzLjE2Mzk0NTE3MzQ.*_ga_9J976DJZ68*MTY2OTE2MzM5Ny4xMy4wLjE2NjkxNjMzOTcuNjAuMC4w&_ga=2.257292110.451256242.1669085120-968288463.1639451734" alt="idea"/>
-</a>
 <div align="center">
-<img width="125" height="125" src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="legado999"/>
-  
-Legado999 / Open-Source Reader (Personal Fork)
-<br>
-A free and open-source reader built with Kotlin Multiplatform, running on Android,
-Desktop (Windows / macOS / Linux), and iOS.
+
+<img width="112" height="112" src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Legado999" />
+
+<h1>Legado999</h1>
+
+<p>A free and open-source reader built with Kotlin Multiplatform (Personal Fork)<br/>Running on Android, Desktop (Windows / macOS / Linux), and iOS</p>
+
+<p>
+  <a href="https://github.com/Gogeta999/legado999/releases"><img src="https://img.shields.io/badge/Releases-Download-8E75A8?style=flat-square" alt="Releases" /></a>
+  <img src="https://img.shields.io/badge/Kotlin-Multiplatform-5C5A55?style=flat-square" alt="KMP" />
+  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20Desktop%20%7C%20iOS-5C5A55?style=flat-square" alt="Platforms" />
+</p>
+
+<p>
+  <a href="README.md">中文</a> · <strong>English</strong>
+</p>
+
+<p>
+  <a href="#interface">Interface</a> ·
+  <a href="#personal-customizations">Customizations</a> ·
+  <a href="#platforms">Platforms</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#download--getting-started">Download</a> ·
+  <a href="#url-import--api">API</a> ·
+  <a href="#credits">Credits</a>
+</p>
+
 </div>
 
+---
+
+> [!NOTE]
 > **Attribution & Notice**
 >
 > This repository is a personal customized build based on the third-party Kotlin Multiplatform fork [huajideshutiao/legado](https://github.com/huajideshutiao/legado), which originally derives from the upstream open-source project [gedoor/legado](https://github.com/gedoor/legado) (Legado 3.0). Full credit belongs to the original authors and upstream contributors.
+
+## Interface
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-bookshelf.png" width="240" alt="Bookshelf" /><br /><sub>Bookshelf · Light</sub></td>
+    <td align="center"><img src="docs/screenshots/02-home.png" width="240" alt="Home" /><br /><sub>Home · Rankings & Series</sub></td>
+    <td align="center"><img src="docs/screenshots/03-book-info.png" width="240" alt="Book Info" /><br /><sub>Book Details</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/04-reading.png" width="240" alt="Reader" /><br /><sub>Reader · Kami Preset</sub></td>
+    <td align="center"><img src="docs/screenshots/05-dark.png" width="240" alt="Dark Home" /><br /><sub>Home · Dark Mode</sub></td>
+    <td align="center"><img src="docs/screenshots/06-read-in-dark.png" width="240" alt="Dark Reader" /><br /><sub>Reader · Dark Mode</sub></td>
+  </tr>
+</table>
+</div>
+
+## Personal Customizations
+
+- **Yohaku Design Language**: Warm paper light surfaces and warm charcoal dark surfaces, restrained Fuji purple accent (`#8E75A8` / `#B69FD1`), serif display hierarchy, and subtle 1dp hairline borders.
+- **Built-in Reading Presets**: Ships with **Kami** as the default reading layout and **Yohaku 余白** as the secondary preset out of the box.
+- **Refined Home & Covers**: Aligned 16dp editorial grid, tabular serif rank numerals (`01`–`05`), and subtle hairline frames around book covers.
+- **Standalone Build & Quality-of-Life Fixes**: Independent package ID (`legado999.reader`), custom launcher icon, auto-disable & grouping for repeatedly failing search sources (with offline protection) plus login prompts, and locale switching fixes.
+
+## Platforms
+
+Built with Kotlin Multiplatform and Compose Multiplatform from a shared codebase:
+
+| Platform | Status | Notes |
+| :--- | :--- | :--- |
+| **Android** | ✅ Primary | Full feature set, primary target |
+| **Desktop (Windows / macOS / Linux)** | ✅ Available | Compose Multiplatform desktop app |
+| **iOS** | 🟡 Usable | `iosApp`; currently unsigned builds only, feature parity follows Android |
+
+## Features
+
+- **Custom Book Sources**: Define your own rules for search and discovery, with built-in documentation in the app.
+- **Flexible Bookshelf**: Switch freely between list and grid views with custom groups and unread badges.
+- **Subscriptions & Purification**: Subscribe to RSS feeds and clean up ads or unwanted text with replacement rules.
+- **Local Reading**: Read local `TXT` and `EPUB` files via manual browsing or smart scanning.
+- **Highly Customizable Reader**: Fine-tune fonts, colors, backgrounds, line/paragraph spacing, weight, simplified/traditional conversion, and page-turning animations (cover, simulation, slide, scroll).
+- **Clean & Open Source**: Ad-free, continuously refined, and brings no bundled content.
+
+## Download & Getting Started
+
+- **Downloads**: Grab Android and Desktop builds from [Releases](https://github.com/Gogeta999/legado999/releases).
+- **Upstream Repositories**: [huajideshutiao/legado](https://github.com/huajideshutiao/legado) (KMP fork) · [gedoor/legado](https://github.com/gedoor/legado) (Original Legado 3.0)
+
+> [!TIP]
+> **New User?**
 >
-> **Personal customizations**: standalone package ID (`legado999.reader`), custom default app icon, auto-disable & grouping for repeatedly failing search sources (with offline protection) plus login prompts, and locale switching fixes.
+> Legado999 does not include any books or content by default—you will need to import book sources or local files. See the [official documentation](https://www.yuque.com/legado/wiki) or the built-in [Help Guide](/ui/src/commonMain/composeResources/files/web/help/md/appHelp.md) to get started.
 
-[![](https://img.shields.io/badge/-Contents:-696969.svg)](#contents) [![](https://img.shields.io/badge/-Platform-F5F5F5.svg)](#Platform-) [![](https://img.shields.io/badge/-Function-F5F5F5.svg)](#Function-) [![](https://img.shields.io/badge/-Download-F5F5F5.svg)](#Download-) [![](https://img.shields.io/badge/-API-F5F5F5.svg)](#API-) [![](https://img.shields.io/badge/-Other-F5F5F5.svg)](#Other-) [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-) [![](https://img.shields.io/badge/-Interface-F5F5F5.svg)](#Interface-)
+## URL Import & API
 
->New user?
->
->The software does not provide content, you need to add it manually, such as importing book sources, etc. 
->Take a look at [official help documentation](https://www.yuque.com/legado/wiki)，Maybe there's an answer you need inside.
+- **Web API**: Accessible through the built-in Web Server; see [api.md](api.md).
+- **One-Click Import Scheme**: `legado://import/{path}?src={url}`
+- **Direct Read**: `legado://import/read?src={url}` (opens the reader immediately if already on the bookshelf, otherwise fetches details and opens the book page)
 
-# Platform [![](https://img.shields.io/badge/-Platform-F5F5F5.svg)](#Platform-)
+| `path` | Description |
+| :--- | :--- |
+| `bookSource` / `rssSource` | Book sources / RSS subscription sources |
+| `replaceRule` / `textTocRule` / `dictRule` | Text replacement / local TXT TOC / dictionary rules |
+| `httpTTS` | Online TTS engines |
+| `theme` / `readConfig` | UI themes / reading layout presets |
+| [`addToBookshelf`](/app/src/main/java/io/legado/app/ui/association/AddToBookshelfDialog.kt) / `read` | Add to bookshelf / open directly |
 
-Legado has been rewritten with Kotlin Multiplatform (KMP), sharing one codebase across the following
-platforms:
+## Resources & Disclaimer
 
-| Platform                          | Status                                                                 |
-|-----------------------------------|------------------------------------------------------------------------|
-| Android                           | ✅ Primary platform, full features                                      |
-| Desktop (Windows / macOS / Linux) | ✅ Compose Multiplatform desktop app                                    |
-| iOS                               | 🟡 Basically usable (iosApp)                                           |
+- [Disclaimer](https://gedoor.github.io/Disclaimer)
+- [Book Source Rules Tutorial](https://mgz0227.github.io/The-tutorial-of-Legado/) · [Web Bookshelf](https://github.com/gedoor/legado_web_bookshelf) · [Web Source Editor](https://github.com/gedoor/legado_web_source_editor)
 
-> Note: iOS is currently distributed as unsigned packages only; features are subject
-> to the Android version.
+## Credits
 
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
-</a>
+- **[gedoor/legado](https://github.com/gedoor/legado)** — Original Legado 3.0 open-source project
+- **[huajideshutiao/legado](https://github.com/huajideshutiao/legado)** — Kotlin Multiplatform fork that this repository is based on
 
-# Function [![](https://img.shields.io/badge/-Function-F5F5F5.svg)](#Function-)
+<details>
+<summary>Key third-party libraries</summary>
 
-1. Custom book sources, set your own rules to capture web data. The rules are simple and easy to
-   understand, with built-in rule documentation in the app.<br>
-2. List bookshelf and grid bookshelf, freely switchable.<br>
-3. Book source rules support search and discovery; all book-finding and reading features are fully
-   customizable, making it easier to find books.<br>
-4. Subscription content: subscribe to whatever you want to see.<br>
-5. Text replacement and purification, making it easy to remove ads and replace content.<br>
-6. Local TXT and EPUB reading, with manual browsing and smart scanning.<br>
-7. Highly customizable reading interface: font, color, background, line spacing, paragraph spacing,
-   bold, simplified/traditional conversion, etc.<br>
-8. Multiple page-turning modes: cover, simulation, slide, scroll, etc.<br>
-9. Open source, continuously optimized, no ads.
+- `org.jsoup:jsoup` — HTML parser
+- `com.fleeksoft.ksoup:ksoup` — KMP HTML parser (for XPath)
+- `jershell/rjpath` — KMP JSONPath implementation
+- `com.github.gedoor:rhino-android` — JavaScript engine
+- `com.squareup.okhttp3:okhttp` — HTTP client
+- `com.github.bumptech.glide:glide` — Image loading
+- `org.nanohttpd:nanohttpd` & `nanohttpd-websocket` — Built-in HTTP / WebSocket server
+- `cn.bingoogolapple:bga-qrcode-zxing` — QR code scanning
+- `com.jaredrummler:colorpicker` — Color picker
+- `io.noties.markwon:core` & `image-glide` — Markdown rendering & image loading
+- `com.hankcs:hanlp` — Chinese segmentation
+- `com.positiondev.epublib:epublib-core` — EPUB parser
 
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
-</a>
-
-# Download [![](https://img.shields.io/badge/-Download-F5F5F5.svg)](#Download-)
-
-#### Android / Desktop (Windows / macOS / Linux)
-
-* [Releases](https://github.com/Gogeta999/legado999/releases)
-
-#### Upstream Projects
-
-* KMP fork: [huajideshutiao/legado](https://github.com/huajideshutiao/legado)
-* Original project: [gedoor/legado](https://github.com/gedoor/legado)
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
-</a>
-
-# API [![](https://img.shields.io/badge/-API-F5F5F5.svg)](#API-)
-
-* Legado 3.0 The API is provided via `Web way`. You can call it yourself as needed in [here](api.md). 
-* One-click import by url recall reading, url format: legado://import/{path}?src={url}
-* Path Type: bookSource,rssSource,replaceRule,textTocRule,httpTTS,theme,readConfig,dictRule,addToBookshelf,read
-* path type explanation: Book source, subscription source, replacement rules, local txt novel directory rules, online reading engine, theme, reading layout, [add to bookshelf](/app/src/main/java/io/legado/app/ui/association/AddToBookshelfDialog.kt), read directly (open reader if already on the bookshelf, otherwise fetch book info and open the detail page)
-* Open a book directly by url: url format: legado://import/read?src={url} (open reader if already on
-  the bookshelf, otherwise open the detail page)
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
-</a>
-
-# Other [![](https://img.shields.io/badge/-Other-F5F5F5.svg)](#Other-)
-
-##### Disclaimers
-
-https://gedoor.github.io/Disclaimer
-
-##### Legado 3.0
-
-* [eBook sources rules](https://mgz0227.github.io/The-tutorial-of-Legado/)
-* [Help Documentation](/ui/src/commonMain/composeResources/files/web/help/md/appHelp.md)
-* [web bookshelf](https://github.com/gedoor/legado_web_bookshelf)
-* [web source editor](https://github.com/gedoor/legado_web_source_editor)
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
-</a>
-
-# Grateful [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-)
-
-> * [gedoor/legado](https://github.com/gedoor/legado) - Original Legado 3.0 open-source project
-> * [huajideshutiao/legado](https://github.com/huajideshutiao/legado) - Kotlin Multiplatform fork that this repo is based on
-> * org.jsoup:jsoup - HTML Parser
-> * com.fleeksoft.ksoup:ksoup - KMP HTML Parser (for XPath)
-> * jershell/rjpath - KMP JSONPath implementation (replacing jayway)
-> * com.github.gedoor:rhino-android - JavaScript Engine
-> * com.squareup.okhttp3:okhttp - HTTP Client
-> * com.github.bumptech.glide:glide - Image Loading
-> * org.nanohttpd:nanohttpd - Built-in HTTP Server
-> * org.nanohttpd:nanohttpd-websocket - WebSocket Support
-> * cn.bingoogolapple:bga-qrcode-zxing - QR Code Scanner
-> * com.jaredrummler:colorpicker - Color Picker
-> * io.noties.markwon:core - Markdown Rendering
-> * io.noties.markwon:image-glide - Markdown Image Loading
-> * com.hankcs:hanlp - Chinese Segmentation
-> * com.positiondev.epublib:epublib-core - EPUB Parser
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
-</a>
-
-# Interface [![](https://img.shields.io/badge/-Interface-F5F5F5.svg)](#Interface-)
-
-<img src="screenshots/01-bookshelf.png" width="270"><img src="screenshots/02-home.png" width="270"><img src="screenshots/03-book-info.png" width="270">
-<img src="screenshots/04-reading.png" width="270"><img src="screenshots/05-dark.png" width="270"><img src="screenshots/06-sources.png" width="270">
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-Top-orange.svg" alt="#" align="right">
-</a>
+</details>

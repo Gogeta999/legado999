@@ -1,130 +1,131 @@
-# [English](English.md) [中文](README.md)
-
-[![icon_android](https://github.com/gedoor/gedoor.github.io/blob/master/static/img/legado/icon_android.png)](https://play.google.com/store/apps/details?id=io.legado.play.release)
-<a href="https://jb.gg/OpenSourceSupport" target="_blank">
-<img width="24" height="24" src="https://resources.jetbrains.com/storage/products/company/brand/logos/jb_beam.svg?_gl=1*135yekd*_ga*OTY4Mjg4NDYzLjE2Mzk0NTE3MzQ.*_ga_9J976DJZ68*MTY2OTE2MzM5Ny4xMy4wLjE2NjkxNjMzOTcuNjAuMC4w&_ga=2.257292110.451256242.1669085120-968288463.1639451734" alt="idea"/>
-</a>
-
 <div align="center">
-<img width="125" height="125" src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="legado999"/>  
-  
-Legado999 / 开源阅读（个人修改版）
-<br>
-基于 Kotlin Multiplatform 构建的自由开源阅读应用，支持 Android、桌面端（Windows / macOS /
-Linux）和 iOS。
+
+<img width="112" height="112" src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Legado999" />
+
+<h1>Legado999</h1>
+
+<p>基于 Kotlin Multiplatform 的自由开源阅读应用（个人修改版）<br/>支持 Android、桌面端（Windows / macOS / Linux）与 iOS</p>
+
+<p>
+  <a href="https://github.com/Gogeta999/legado999/releases"><img src="https://img.shields.io/badge/Releases-Download-8E75A8?style=flat-square" alt="Releases" /></a>
+  <img src="https://img.shields.io/badge/Kotlin-Multiplatform-5C5A55?style=flat-square" alt="KMP" />
+  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20Desktop%20%7C%20iOS-5C5A55?style=flat-square" alt="Platforms" />
+</p>
+
+<p>
+  <strong>中文</strong> · <a href="English.md">English</a>
+</p>
+
+<p>
+  <a href="#界面预览">界面预览</a> ·
+  <a href="#个人定制项">定制特性</a> ·
+  <a href="#支持平台">支持平台</a> ·
+  <a href="#主要功能">主要功能</a> ·
+  <a href="#下载与上手">下载</a> ·
+  <a href="#url-导入与-api">API</a> ·
+  <a href="#致谢">致谢</a>
+</p>
+
 </div>
 
+---
+
+> [!NOTE]
 > **来源与声明**
 >
-> 本仓库为个人自用修改版，代码基于第三方 Kotlin Multiplatform 分支 [huajideshutiao/legado](https://github.com/huajideshutiao/legado) 进行二次调整与定制；项目的最原始来源与核心设计归功于原版开源项目 [gedoor/legado](https://github.com/gedoor/legado)（阅读 3.0）。所有上游原作者与贡献者的工作均在此致谢。
+> 本仓库为个人自用修改版，基于第三方 Kotlin Multiplatform 分支 [huajideshutiao/legado](https://github.com/huajideshutiao/legado) 进行二次定制与界面精修；最原始的开源项目与核心设计归功于 [gedoor/legado](https://github.com/gedoor/legado)（阅读 3.0）。在此向所有上游原作者与贡献者致谢。
+
+## 界面预览
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-bookshelf.png" width="240" alt="书架" /><br /><sub>书架 · 暖纸浅色</sub></td>
+    <td align="center"><img src="docs/screenshots/02-home.png" width="240" alt="主页" /><br /><sub>主页 · 榜单与连载</sub></td>
+    <td align="center"><img src="docs/screenshots/03-book-info.png" width="240" alt="书籍详情" /><br /><sub>书籍详情</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/04-reading.png" width="240" alt="沉浸阅读" /><br /><sub>沉浸阅读 · Kami 排版</sub></td>
+    <td align="center"><img src="docs/screenshots/05-dark.png" width="240" alt="深色主页" /><br /><sub>主页 · 深色暖炭</sub></td>
+    <td align="center"><img src="docs/screenshots/06-read-in-dark.png" width="240" alt="深色阅读" /><br /><sub>沉浸阅读 · 深色</sub></td>
+  </tr>
+</table>
+</div>
+
+## 个人定制项
+
+- **Yohaku（余白）视觉体系**：暖纸底色与暖炭深色自动反转、藤紫（Fuji `#8E75A8` / `#B69FD1`）克制主色点缀、衬线标题层级与 1dp 发丝边框。
+- **内置阅读排版预设**：默认首位为 **Kami** 排版样式，第二位为纯正 **Yohaku 余白** 阅读样式，开箱即读。
+- **首页与封面细节**：统一的左对齐视觉基线、衬线等宽榜单序号（`01`–`05`）、封面发丝细边，避免浅色封面与纸面融合。
+- **独立构建与体验增强**：独立包名（`legado999.reader`）、自定义应用图标、搜索连续失败自动禁用加分组（带断网保护）与登录提示、语言切换修复。
+
+## 支持平台
+
+基于 Kotlin Multiplatform 与 Compose Multiplatform，同一套代码覆盖多端：
+
+| 平台 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| **Android** | ✅ 主力平台 | 功能最完整，日常优先适配 |
+| **桌面端（Windows / macOS / Linux）** | ✅ 可用 | Compose Multiplatform 桌面客户端 |
+| **iOS** | 🟡 基本可用 | `iosApp`，目前仅提供未签名构建，功能以 Android 为准 |
+
+## 主要功能
+
+- **自定义书源**：自由配置规则抓取网页数据，支持搜索与发现，软件内置规则说明。
+- **多形态书架**：列表书架与网格书架自由切换，支持自定义分组与未读标记。
+- **订阅与净化**：支持 RSS / 订阅源内容聚合；强大的正文替换净化，轻松去除广告与脏字符。
+- **本地阅读**：支持本地 `TXT`、`EPUB` 手动导入与智能扫描。
+- **高度可定制阅读器**：自由调节字体、配色、背景、行距、段距、字重与简繁转换，提供覆盖、仿真、滑动、滚动等多种翻页模式。
+- **纯净开源**：持续优化，无广告、不内置内容。
+
+## 下载与上手
+
+- **安装包下载**：前往 [Releases](https://github.com/Gogeta999/legado999/releases) 获取 Android 与桌面端构建。
+- **上游仓库**：[huajideshutiao/legado](https://github.com/huajideshutiao/legado)（KMP 分支） · [gedoor/legado](https://github.com/gedoor/legado)（原版阅读 3.0）
+
+> [!TIP]
+> **新用户提示**
 >
-> **个人定制项**：独立包名（`legado999.reader`）、自定义默认图标、搜索连续失败自动禁用加分组（带断网保护）与登录提示、语言切换修复等。
+> 本软件本身不提供任何书籍内容，需要手动导入书源或本地电子书。常见用法与写源指南可查阅 [官方帮助文档](https://www.yuque.com/legado/wiki) 或内置 [帮助文档](/ui/src/commonMain/composeResources/files/web/help/md/appHelp.md)。
 
-[![](https://img.shields.io/badge/-Contents:-696969.svg)](#contents) [![](https://img.shields.io/badge/-Platform-F5F5F5.svg)](#Platform-支持平台-) [![](https://img.shields.io/badge/-Function-F5F5F5.svg)](#Function-主要功能-) [![](https://img.shields.io/badge/-Download-F5F5F5.svg)](#Download-下载-) [![](https://img.shields.io/badge/-API-F5F5F5.svg)](#API-) [![](https://img.shields.io/badge/-Other-F5F5F5.svg)](#Other-其他-) [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-感谢-) [![](https://img.shields.io/badge/-Interface-F5F5F5.svg)](#Interface-界面-)
+## URL 导入与 API
 
->新用户？
->
->软件不提供内容，需要您自己手动添加，例如导入书源等。
->看看 [官方帮助文档](https://www.yuque.com/legado/wiki)，也许里面就有你要的答案。
+- **Web API**：支持通过内置 Web 服务调用，详见 [api.md](api.md)。
+- **一键导入 URL Scheme**：`legado://import/{path}?src={url}`
+- **直达阅读**：`legado://import/read?src={url}`（已在书架则直接打开阅读，否则抓取详情后进入书籍详情页）
 
-# Platform-支持平台 [![](https://img.shields.io/badge/-Platform-F5F5F5.svg)](#Platform-支持平台-)
+| `path` | 含义 |
+| :--- | :--- |
+| `bookSource` / `rssSource` | 书源 / 订阅源 |
+| `replaceRule` / `textTocRule` / `dictRule` | 替换净化 / 本地 TXT 目录规则 / 字典规则 |
+| `httpTTS` | 在线朗读引擎 |
+| `theme` / `readConfig` | 主题 / 阅读排版配置 |
+| [`addToBookshelf`](/app/src/main/java/io/legado/app/ui/association/AddToBookshelfDialog.kt) / `read` | 添加到书架 / 直接阅读 |
 
-Legado 已基于 Kotlin Multiplatform (KMP) 重构，同一套代码覆盖以下平台：
+## 相关资源与免责声明
 
-| 平台                           | 状态                                   |
-|------------------------------|--------------------------------------|
-| Android                      | ✅ 主力平台，功能完整                          |
-| 桌面端（Windows / macOS / Linux） | ✅ Compose Multiplatform 桌面版          |
-| iOS                          | 🟡 基本可用（iosApp）                      |
+- [免责声明](https://gedoor.github.io/Disclaimer)
+- [书源编写教程](https://mgz0227.github.io/The-tutorial-of-Legado/) · [Web 端书架](https://github.com/gedoor/legado_web_bookshelf) · [Web 端源编辑](https://github.com/gedoor/legado_web_source_editor)
 
-> 注：iOS 暂只提供未签名包；功能完善度以 Android 版为准。
+## 致谢
 
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-返回顶部-orange.svg" alt="#" align="right">
-</a>
+- **[gedoor/legado](https://github.com/gedoor/legado)** — 最原始的开源阅读（Legado 3.0）项目
+- **[huajideshutiao/legado](https://github.com/huajideshutiao/legado)** — 本仓库基于的 Kotlin Multiplatform 分支
 
-# Function-主要功能 [![](https://img.shields.io/badge/-Function-F5F5F5.svg)](#Function-主要功能-)
+<details>
+<summary>查看使用的主要开源库</summary>
 
-1.自定义书源，自己设置规则，抓取网页数据，规则简单易懂，软件内有规则说明。<br>
-2.列表书架，网格书架自由切换。<br>
-3.书源规则支持搜索及发现，所有找书看书功能全部自定义，找书更方便。<br>
-4.订阅内容,可以订阅想看的任何内容,看你想看<br>
-5.支持替换净化，去除广告替换内容很方便。<br>
-6.支持本地TXT、EPUB阅读，手动浏览，智能扫描。<br>
-7.支持高度自定义阅读界面，切换字体、颜色、背景、行距、段距、加粗、简繁转换等。<br>
-8.支持多种翻页模式，覆盖、仿真、滑动、滚动等。<br>
-9.软件开源，持续优化，无广告。
+- `org.jsoup:jsoup` — HTML 解析器
+- `com.fleeksoft.ksoup:ksoup` — KMP 版 HTML 解析器（用于 XPath）
+- `jershell/rjpath` — KMP JSONPath 实现
+- `com.github.gedoor:rhino-android` — JavaScript 引擎
+- `com.squareup.okhttp3:okhttp` — HTTP 客户端
+- `com.github.bumptech.glide:glide` — 图片加载
+- `org.nanohttpd:nanohttpd` & `nanohttpd-websocket` — 内置 HTTP / WebSocket 服务
+- `cn.bingoogolapple:bga-qrcode-zxing` — 二维码扫描
+- `com.jaredrummler:colorpicker` — 颜色选择器
+- `io.noties.markwon:core` & `image-glide` — Markdown 渲染与图片加载
+- `com.hankcs:hanlp` — 中文分词
+- `com.positiondev.epublib:epublib-core` — EPUB 解析
 
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-返回顶部-orange.svg" alt="#" align="right">
-</a>
-
-# Download-下载 [![](https://img.shields.io/badge/-Download-F5F5F5.svg)](#Download-下载-)
-
-#### Android / 桌面端（Windows / macOS / Linux）
-
-* [发行版（Releases）](https://github.com/Gogeta999/legado999/releases)
-
-#### 上游原仓库
-
-* KMP 上游分支：[huajideshutiao/legado](https://github.com/huajideshutiao/legado)
-* 最原始项目：[gedoor/legado](https://github.com/gedoor/legado)
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-返回顶部-orange.svg" alt="#" align="right">
-</a>
-
-# API [![](https://img.shields.io/badge/-API-F5F5F5.svg)](#API-)
-* 阅读3.0 提供 `Web方式` 的API。您可以在[这里](api.md)根据需要自行调用。 
-* 可通过url唤起阅读进行一键导入,url格式: legado://import/{path}?src={url}
-* path类型: bookSource,rssSource,replaceRule,textTocRule,httpTTS,theme,readConfig,dictRule,[addToBookshelf](/app/src/main/java/io/legado/app/ui/association/AddToBookshelfDialog.kt),read
-* path类型解释: 书源,订阅源,替换规则,本地txt小说目录规则,在线朗读引擎,主题,阅读排版,添加到书架,直接阅读(已在书架则直接阅读,否则抓取详情后进入详情页)
-* 也可通过url直接打开书籍阅读: url格式: legado://import/read?src={url} (已在书架直接阅读,
-  否则进详情页)
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-返回顶部-orange.svg" alt="#" align="right">
-</a>
-
-# Other-其他 [![](https://img.shields.io/badge/-Other-F5F5F5.svg)](#Other-其他-)
-##### 免责声明
-https://gedoor.github.io/Disclaimer
-
-##### 阅读3.0
-* [书源规则](https://mgz0227.github.io/The-tutorial-of-Legado/)
-* [帮助文档](/ui/src/commonMain/composeResources/files/web/help/md/appHelp.md)
-* [web端书架](https://github.com/gedoor/legado_web_bookshelf)
-* [web端源编辑](https://github.com/gedoor/legado_web_source_editor)
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-返回顶部-orange.svg" alt="#" align="right">
-</a>
-
-# Grateful-感谢 [![](https://img.shields.io/badge/-Grateful-F5F5F5.svg)](#Grateful-感谢-)
-> * [gedoor/legado](https://github.com/gedoor/legado) - 最原始的开源阅读（Legado 3.0）项目
-> * [huajideshutiao/legado](https://github.com/huajideshutiao/legado) - 本仓库所基于的 Kotlin Multiplatform 分支
-> * org.jsoup:jsoup - HTML解析器
-> * com.fleeksoft.ksoup:ksoup - KMP版HTML解析器（用于XPath）
-> * jershell/rjpath - KMP JSONPath实现（替代jayway）
-> * com.github.gedoor:rhino-android - JavaScript引擎
-> * com.squareup.okhttp3:okhttp - HTTP客户端
-> * com.github.bumptech.glide:glide - 图片加载
-> * org.nanohttpd:nanohttpd - 内置HTTP服务器
-> * org.nanohttpd:nanohttpd-websocket - WebSocket支持
-> * cn.bingoogolapple:bga-qrcode-zxing - 二维码扫描
-> * com.jaredrummler:colorpicker - 颜色选择器
-> * io.noties.markwon:core - Markdown渲染
-> * io.noties.markwon:image-glide - Markdown图片加载
-> * com.hankcs:hanlp - 中文分词
-> * com.positiondev.epublib:epublib-core - EPUB解析
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-返回顶部-orange.svg" alt="#" align="right">
-</a>
-
-# Interface-界面 [![](https://img.shields.io/badge/-Interface-F5F5F5.svg)](#Interface-界面-)
-<img src="screenshots/01-bookshelf.png" width="270"><img src="screenshots/02-home.png" width="270"><img src="screenshots/03-book-info.png" width="270">
-<img src="screenshots/04-reading.png" width="270"><img src="screenshots/05-dark.png" width="270"><img src="screenshots/06-sources.png" width="270">
-
-<a href="#readme">
-    <img src="https://img.shields.io/badge/-返回顶部-orange.svg" alt="#" align="right">
-</a>
+</details>
