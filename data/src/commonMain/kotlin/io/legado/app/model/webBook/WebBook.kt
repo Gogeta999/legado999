@@ -2,6 +2,7 @@ package io.legado.app.model.webBook
 
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
+import io.legado.app.constant.BookType
 import io.legado.app.data.AppDbProviders
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -11,6 +12,8 @@ import io.legado.app.data.entities.ReviewPage
 import io.legado.app.data.entities.rule.ReviewRule
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.IntentDataProviders
+import io.legado.app.help.book.addType
+import io.legado.app.help.book.isNotShelf
 import io.legado.app.help.http.StrResponse
 import io.legado.app.help.source.SourceDebugLoggers
 import io.legado.app.model.analyzeRule.AnalyzeRuleFactories
@@ -168,33 +171,39 @@ object WebBook {
         PluginSourceDelegates.resolve(bookSource)?.let {
             return it.getBookInfoAwait(bookSource, book, canReName)
         }
-        if (!book.infoHtml.isNullOrEmpty()) {
-            BookInfo.analyzeBookInfo(
-                bookSource = bookSource,
-                book = book,
-                baseUrl = book.bookUrl,
-                redirectUrl = book.bookUrl,
-                body = book.infoHtml,
-                canReName = canReName
-            )
-        } else {
-            val analyzeUrl = AnalyzeUrlFactories.create(
-                rawUrl = book.bookUrl,
-                baseUrl = bookSource.bookSourceUrl,
-                source = bookSource,
-                ruleData = book,
-                coroutineContext = currentCoroutineContext()
-            )
-            val res = checkLogin(analyzeUrl, bookSource)
-            checkRedirect(bookSource, res)
-            BookInfo.analyzeBookInfo(
-                bookSource = bookSource,
-                book = book,
-                baseUrl = book.bookUrl,
-                redirectUrl = res.url,
-                body = res.body,
-                canReName = canReName
-            )
+        val wasNotShelf = book.isNotShelf
+        try {
+            if (!book.infoHtml.isNullOrEmpty()) {
+                BookInfo.analyzeBookInfo(
+                    bookSource = bookSource,
+                    book = book,
+                    baseUrl = book.bookUrl,
+                    redirectUrl = book.bookUrl,
+                    body = book.infoHtml,
+                    canReName = canReName
+                )
+            } else {
+                val analyzeUrl = AnalyzeUrlFactories.create(
+                    rawUrl = book.bookUrl,
+                    baseUrl = bookSource.bookSourceUrl,
+                    source = bookSource,
+                    ruleData = book,
+                    coroutineContext = currentCoroutineContext()
+                )
+                val res = checkLogin(analyzeUrl, bookSource)
+                checkRedirect(bookSource, res)
+                BookInfo.analyzeBookInfo(
+                    bookSource = bookSource,
+                    book = book,
+                    baseUrl = book.bookUrl,
+                    redirectUrl = res.url,
+                    body = res.body,
+                    canReName = canReName
+                )
+            }
+        } finally {
+            // 保留临时未入架标志位: 部分书源 JS 直接覆写 `book.type = 8/64` 会冲掉 notShelf (1024)
+            if (wasNotShelf) book.addType(BookType.notShelf)
         }
         return book
     }
@@ -280,46 +289,52 @@ object WebBook {
         PluginSourceDelegates.resolve(bookSource)?.let {
             return it.getChapterListAwait(bookSource, book)
         }
+        val wasNotShelf = book.isNotShelf
         return runCatching {
-            if (runPerJs) {
-                runPreUpdateJs(bookSource, book).getOrThrow()
-            }
-            val tocRule = bookSource.tocRule
-            val isSingleChapter = tocRule.chapterList.isNullOrBlank()
-            if (isSingleChapter) {
-                SourceDebugLoggers.impl?.log(bookSource.bookSourceUrl, "⇒目录规则为空,作为单章节书籍处理")
-                val chapterList = arrayListOf(
-                    BookChapter(
-                        bookUrl = book.bookUrl,
-                        title = "共一章",
-                        url = book.tocUrl
+            try {
+                if (runPerJs) {
+                    runPreUpdateJs(bookSource, book).getOrThrow()
+                }
+                val tocRule = bookSource.tocRule
+                val isSingleChapter = tocRule.chapterList.isNullOrBlank()
+                if (isSingleChapter) {
+                    SourceDebugLoggers.impl?.log(bookSource.bookSourceUrl, "⇒目录规则为空,作为单章节书籍处理")
+                    val chapterList = arrayListOf(
+                        BookChapter(
+                            bookUrl = book.bookUrl,
+                            title = "共一章",
+                            url = book.tocUrl
+                        )
                     )
-                )
-                return@runCatching BookChapterList.updateBook(book, chapterList)
-            } else if (book.bookUrl == book.tocUrl && !book.tocHtml.isNullOrEmpty()) {
-                BookChapterList.analyzeChapterList(
-                    bookSource = bookSource,
-                    book = book,
-                    baseUrl = book.tocUrl,
-                    body = book.tocHtml
-                )
-            } else {
-                val analyzeUrl = AnalyzeUrlFactories.create(
-                    rawUrl = book.tocUrl,
-                    baseUrl = book.bookUrl,
-                    source = bookSource,
-                    ruleData = book,
-                    coroutineContext = currentCoroutineContext()
-                )
-                val res = checkLogin(analyzeUrl, bookSource)
-                checkRedirect(bookSource, res)
-                BookChapterList.analyzeChapterList(
-                    bookSource = bookSource,
-                    book = book,
-                    baseUrl = book.tocUrl,
-                    redirectUrl = res.url,
-                    body = res.body
-                )
+                    BookChapterList.updateBook(book, chapterList)
+                } else if (book.bookUrl == book.tocUrl && !book.tocHtml.isNullOrEmpty()) {
+                    BookChapterList.analyzeChapterList(
+                        bookSource = bookSource,
+                        book = book,
+                        baseUrl = book.tocUrl,
+                        body = book.tocHtml
+                    )
+                } else {
+                    val analyzeUrl = AnalyzeUrlFactories.create(
+                        rawUrl = book.tocUrl,
+                        baseUrl = book.bookUrl,
+                        source = bookSource,
+                        ruleData = book,
+                        coroutineContext = currentCoroutineContext()
+                    )
+                    val res = checkLogin(analyzeUrl, bookSource)
+                    checkRedirect(bookSource, res)
+                    BookChapterList.analyzeChapterList(
+                        bookSource = bookSource,
+                        book = book,
+                        baseUrl = book.tocUrl,
+                        redirectUrl = res.url,
+                        body = res.body
+                    )
+                }
+            } finally {
+                // 保留临时未入架标志位: 防止目录/预更新 JS 直接覆写 `book.type = 8/64` 冲掉 notShelf (1024)
+                if (wasNotShelf) book.addType(BookType.notShelf)
             }
         }.onFailure {
             currentCoroutineContext().ensureActive()

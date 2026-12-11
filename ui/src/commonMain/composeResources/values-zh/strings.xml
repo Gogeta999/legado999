@@ -1346,7 +1346,7 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="add_group">添加分组</string>
     <string name="add_to_group">加入分组</string>
     <string name="all_bookmark">所有书签</string>
-    <string name="app_share_description">阅读 3.0 下载地址：https://github.com/huajideshutiao/legado/releases</string>
+    <string name="app_share_description">Legado999 下载地址：https://github.com/Gogeta999/legado999/releases</string>
     <string name="auto_page_speed">自动翻页速度</string>
     <string name="bg_alpha">背景透明度</string>
     <string name="bg_color">背景颜色</string>

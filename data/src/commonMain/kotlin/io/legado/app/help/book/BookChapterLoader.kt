@@ -228,6 +228,12 @@ object BookChapterLoader {
         } catch (e: Throwable) {
             AppLog.put(tocFailMessage(source, e), e)
             throw e
+        } finally {
+            // 防止目录规则/预更新 JS 直接覆写 `book.type = 8/64` 冲掉 notShelf (1024),
+            // 否则未入架临时书会误入下方落库分支并因 books 表无父行触发外键约束崩溃 (code 787)
+            if (oldBook.isNotShelf) {
+                book.addType(BookType.notShelf)
+            }
         }
 
         // 先按已经取得的旧/新目录迁移缓存, 再在单一 DB 事务中替换目录并重定位进度。
@@ -275,11 +281,7 @@ object BookChapterLoader {
                             }
                         },
                         block = {
-                            val latest = if (oldBook.bookUrl == book.bookUrl) {
-                                appDb.bookDao.getBook(book.bookUrl)
-                            } else {
-                                null
-                            }
+                            val latest = appDb.bookDao.getBook(oldBook.bookUrl)
                             val candidate = book.copy()
                             // 先读活动 URL/位置, 再在 candidate 上合并 DB 最新进度;
                             // 共享 book 直到提交前都不改进度。
@@ -290,13 +292,17 @@ object BookChapterLoader {
                             val progressChanged = ChapterTocSync.applyTocProgress(
                                 candidate, plan, list, active, currentDbChapter
                             )
-                            if (oldBook.bookUrl == book.bookUrl) {
-                                appDb.bookDao.update(candidate)
-                            } else {
-                                appDb.bookDao.replace(oldBook, candidate)
+                            // 仅当 books 表存在父行时才更新书籍与写入章节, 防止并发下架或未入架书
+                            // 走 update(0 行) 后 insert 章节触发 SQLITE_CONSTRAINT_FOREIGNKEY (787)
+                            if (latest != null) {
+                                if (oldBook.bookUrl == book.bookUrl) {
+                                    appDb.bookDao.update(candidate)
+                                } else {
+                                    appDb.bookDao.replace(oldBook, candidate)
+                                }
+                                appDb.bookChapterDao.delByBook(oldBook.bookUrl)
+                                appDb.bookChapterDao.insert(*list.toTypedArray())
                             }
-                            appDb.bookChapterDao.delByBook(oldBook.bookUrl)
-                            appDb.bookChapterDao.insert(*list.toTypedArray())
                             if (active is TocActiveProgress.Active ||
                                 (active is TocActiveProgress.Reset && progressChanged)
                             ) {
