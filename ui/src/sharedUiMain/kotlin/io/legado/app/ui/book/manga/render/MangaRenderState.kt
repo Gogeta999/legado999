@@ -42,6 +42,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -481,6 +483,8 @@ class MangaRenderState {
      * 无上限模式不必再用线性 remove 扫描。
      */
     private val preloadTargets = LinkedHashSet<Job>()
+    /** 后台预加载并发上限: 避免预载任务占满连接池与解码线程, 挤占当前屏可见页的加载槽位。 */
+    private val preloadSemaphore = Semaphore(PRELOAD_MAX_CONCURRENCY)
 
     fun onVisibleRangeChanged(first: Int, last: Int) {
         if (first < 0 || (!preloadUnlimited && preloadCount <= 0)) return
@@ -518,8 +522,11 @@ class MangaRenderState {
             // 必须切 IO: [scope] 来自 rememberCoroutineScope, 上下文是 UI 调度器, 而预载执行体
             // 里是阻塞的整体读盘/socket 读取/解密 JS/写盘 (desktop/iOS/鸿蒙都直连字节链路),
             // 留在 UI 线程上跑 = 预载几张图就卡几张图的时间
-            val job = scope?.launch(IoDispatcher) { exec(item.mImageUrl, book, source) }
-                ?: return
+            val job = scope?.launch(IoDispatcher) {
+                preloadSemaphore.withPermit {
+                    exec(item.mImageUrl, book, source)
+                }
+            } ?: return
             synchronized(preloadTargetsLock) { preloadTargets.add(job) }
             if (preloadUnlimited) {
                 // -1: 完成/取消即移出任务表, N 个任务不会永久积累已完成 Job。
@@ -614,6 +621,7 @@ class MangaRenderState {
         private const val ANIM_DURATION = 200
         private const val PAGE_ANIM_DURATION = 400
         private const val SCALE_EPSILON = 0.001f
+        private const val PRELOAD_MAX_CONCURRENCY = 4
 
         // 原 DecelerateInterpolator
         internal val DecelerateEasing = Easing { 1f - (1f - it) * (1f - it) }

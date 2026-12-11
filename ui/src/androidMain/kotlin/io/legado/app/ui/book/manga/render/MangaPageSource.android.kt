@@ -7,6 +7,7 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
+import io.legado.app.help.image.PluginImageUrl
 import io.legado.app.help.image.mangaPageCacheKey
 import io.legado.app.model.manga.MangaModel
 
@@ -24,7 +25,9 @@ suspend fun preloadMangaImageAndroid(
     book: Book,
     source: BookSource?,
 ) {
-    if (!url.startsWith("http://") && !url.startsWith("https://")) return
+    if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith(PluginImageUrl.PREFIX)) {
+        return
+    }
     val request = ImageRequest.Builder(context)
         .data(MangaModel(url, book, source))
         .memoryCacheKey(mangaPageCacheKey(book, url, source))
