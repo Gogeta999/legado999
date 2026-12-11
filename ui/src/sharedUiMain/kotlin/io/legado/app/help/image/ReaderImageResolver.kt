@@ -191,7 +191,11 @@ object ReaderImageCache {
         val bytes = loadBytes(session, src) ?: return null
         probeImageSize(bytes)?.let { return it }
         val bitmap = decodeImage(bytes) ?: return null
-        return ImageSize(bitmap.width, bitmap.height)
+        return runCatching {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w > 0 && h > 0) ImageSize(w, h) else null
+        }.getOrNull()
     }
 
     /**
@@ -324,9 +328,20 @@ object ReaderImageCache {
         // 失败依次回落 SVG 兜底
         // (对齐原版 `decodeBitmap ?: SvgUtils.createBitmap`; 矢量按目标长边渲染) 与全尺寸
         // 解码 (格式兜底, 如桌面 ImageIO 无 reader 的 WEBP 走 skia decodeToImageBitmap)。
-        return runCatching { decodeBytesSampled(bytes, SAMPLE_MAX_DIM) }.getOrNull()
-            ?: runCatching { decodeSvgFallback(bytes, SAMPLE_MAX_DIM) }.getOrNull()
-            ?: runCatching { bytes.decodeToImageBitmap() }.getOrNull()
+        //
+        // 注意: Android Release 包经 R8 裁除 Java 平台类型非空断言后, Compose Resources 的
+        // `bytes.decodeToImageBitmap()` 在遇到非图片/403 HTML 字节时会包出内部 Bitmap == null
+        // 的 AndroidImageBitmap; 必须在 runCatching 内即时触发 width/height 校验并转为 null,
+        // 避免逃逸到 resolveSize / BodyImageStore.put 引发整章加载失败 NPE。
+        return runCatching {
+            decodeBytesSampled(bytes, SAMPLE_MAX_DIM)?.takeIf { it.width > 0 && it.height > 0 }
+        }.getOrNull()
+            ?: runCatching {
+                decodeSvgFallback(bytes, SAMPLE_MAX_DIM)?.takeIf { it.width > 0 && it.height > 0 }
+            }.getOrNull()
+            ?: runCatching {
+                bytes.decodeToImageBitmap().takeIf { it.width > 0 && it.height > 0 }
+            }.getOrNull()
     }
 
     /** 清本书的正文图与尺寸/失败记录; 同时作废在途请求。清理与换代同锁完成。 */
