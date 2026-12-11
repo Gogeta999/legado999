@@ -8,10 +8,12 @@ import io.legado.app.help.glide.progress.ProgressManager
 import io.legado.app.help.glide.progress.ProgressManager.LISTENER
 import io.legado.app.help.glide.progress.ProgressResponseBody
 import io.legado.app.utils.NetworkUtils
+import okhttp3.ConnectionPool
 import okhttp3.ConnectionSpec
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Credentials
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import java.net.InetSocketAddress
@@ -63,7 +65,16 @@ private fun createOkHttpClient(): OkHttpClient {
         ConnectionSpec.CLEARTEXT
     )
 
+    // 提高单域名并发上限与连接池容量 (OkHttp 默认 maxRequestsPerHost=5 / 5 空闲连接),
+    // 避免漫画阅读同一图床域名下的可见页与预加载请求大量排队
+    val okHttpDispatcher = Dispatcher().apply {
+        maxRequests = 128
+        maxRequestsPerHost = 16
+    }
+
     val builder = OkHttpClient.Builder()
+        .dispatcher(okHttpDispatcher)
+        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)

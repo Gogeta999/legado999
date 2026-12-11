@@ -3,6 +3,7 @@ package io.legado.app.ui.book.manga.render
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.image.DecodedImageResult
+import io.legado.app.help.image.PluginImageUrl
 
 /**
  * 一页漫画的加载入口 (Skia 三端)。
@@ -42,6 +43,8 @@ internal expect suspend fun preloadMangaPage(
  * 才出图"的根治点 (原先预载只落磁盘字节, 解码仍压在翻页那一刻)。
  */
 suspend fun preloadMangaImage(url: String, book: Book, source: BookSource?) {
-    if (!url.startsWith("http://") && !url.startsWith("https://")) return
+    if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith(PluginImageUrl.PREFIX)) {
+        return
+    }
     preloadMangaPage(url, book, source)
 }
