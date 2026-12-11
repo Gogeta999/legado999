@@ -218,6 +218,10 @@ fun AndroidWebView(
         val web = VisibleWebView(context).apply {
             setBackgroundColor(webViewBgColor)
             applyCommonSettings(settings)
+            if (configRef.saveResult) {
+                // 验证页可能在跨站 iframe 中运行，需要该 WebView 接收第三方 Cookie。
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            }
             webViewClient = AndroidWebViewClient(callbacksRef) { configRef }
             webChromeClient = object : WebChromeClient() {
                 override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -413,11 +417,19 @@ private class AndroidWebViewClient(
     override fun shouldOverrideUrlLoading(
         view: WebView,
         request: WebResourceRequest,
-    ): Boolean = callbacks.shouldOverrideUrl?.invoke(request.url.toString()) == true
+    ): Boolean = shouldOverrideNavigation(request.url.toString())
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
-        callbacks.shouldOverrideUrl?.invoke(url) == true
+        shouldOverrideNavigation(url)
+
+    private fun shouldOverrideNavigation(url: String): Boolean {
+        // 验证页的空白和内联 iframe 由 WebView 自己处理。
+        if (config().saveResult && (url == "about:blank" || url == "about:srcdoc")) {
+            return false
+        }
+        return callbacks.shouldOverrideUrl?.invoke(url) == true
+    }
 
     @SuppressLint("WebViewClientOnReceivedSslError")
     override fun onReceivedSslError(
