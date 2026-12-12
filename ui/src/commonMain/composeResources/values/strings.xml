@@ -355,6 +355,9 @@
     <string name="predictive_back_title">Predictive back gesture</string>
     <string name="predictive_back_summary">Effective on Android 14 and later.</string>
     <string name="user_agent">User agent</string>
+    <string name="text_input_templates">Templates</string>
+    <string name="user_agent_app_default">App default (Windows Chrome)</string>
+    <string name="user_agent_device_webview">Mobile WebView</string>
     <string name="threads_num_title">Number of concurrent tasks</string>
     <string name="default_concurrent_rate">Default concurrency rate</string>
     <string name="default_concurrent_rate_s">Concurrency rate used when a book source has none</string>

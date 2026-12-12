@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.UserAgentProviders
@@ -54,6 +55,8 @@ import legado.ui.generated.resources.sure_del
 import legado.ui.generated.resources.threads_num
 import legado.ui.generated.resources.threads_num_title
 import legado.ui.generated.resources.user_agent
+import legado.ui.generated.resources.user_agent_app_default
+import legado.ui.generated.resources.user_agent_device_webview
 import legado.ui.generated.resources.web_port_summary
 import legado.ui.generated.resources.web_port_title
 import org.jetbrains.compose.resources.stringResource
@@ -200,10 +203,18 @@ fun OtherConfigRoute(
 
     // User-Agent 编辑对话框 (对照 app 端 showUserAgentDialog: alert + editTextView)
     if (showUserAgentDialog) {
+        val appDefault = stringResource(Res.string.user_agent_app_default)
+        val templates = linkedMapOf(appDefault to "")
+        if (AppConst.JS_PLATFORM != "desktop") {
+            templates[stringResource(Res.string.user_agent_device_webview)] =
+                remember { UserAgentProviders.getWebViewUA() }
+        }
         TextInputDialog(
             title = stringResource(Res.string.user_agent),
-            initialValue = UserAgentProviders.get(),
+            initialValue = pref.getStringOrNull(PreferKey.userAgent).orEmpty(),
             hint = stringResource(Res.string.user_agent),
+            placeholder = appDefault,
+            templates = templates,
             onConfirm = { userAgent ->
                 if (userAgent.isBlank()) {
                     // 对照原版 removePref(userAgent): 清空 = 回退内置 UA

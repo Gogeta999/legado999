@@ -355,6 +355,9 @@
     <string name="predictive_back_title">预测式返回手势</string>
     <string name="predictive_back_summary">Android 14 及以上生效。</string>
     <string name="user_agent">用户代理</string>
+    <string name="text_input_templates">模板</string>
+    <string name="user_agent_app_default">应用默认（Windows Chrome）</string>
+    <string name="user_agent_device_webview">移动端 WebView</string>
     <string name="threads_num_title">更新和搜索线程数（太多会卡顿）</string>
     <string name="default_concurrent_rate">默认并发率</string>
     <string name="default_concurrent_rate_s">书源未设置并发率时使用的并发率</string>

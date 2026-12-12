@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -55,6 +56,7 @@ fun AppAlertDialog(
     // 桌面端窗口较宽, 备份相关对话框传 0.8f 避免占满难看 (对齐用户反馈 "对话框宽度应占 0.8 窗口宽度")。
     // app 端手机屏幕窄, 保持 1f 默认值 (占满屏幕宽度符合移动端习惯)。
     widthFraction: Float = 1f,
+    titleAction: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
     AppDialog(onDismissRequest = onDismissRequest, properties = properties) {
@@ -67,6 +69,7 @@ fun AppAlertDialog(
             neutralButton = neutralButton,
             // 窗口尺寸统一收口: 宽 0.9 上限 800dp, 高自适应、封顶 0.8 锚点高
             modifier = Modifier.appDialogSize(widthFraction = widthFraction),
+            titleAction = titleAction,
             content = content,
         )
     }
@@ -89,6 +92,7 @@ fun AppAlertDialogContent(
     // 正文只负责填满宿主给的尺寸; 窗口尺寸由宿主 [AppDialog] 统一施加 (平台默认宽度已关闭,
     // 不依赖正文自己声明, 避免漏写时退化成"整窗宽 + 无高度上限")
     modifier: Modifier = Modifier.fillMaxWidth(widthFraction),
+    titleAction: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
     val colors = AppTheme.colors
@@ -97,19 +101,19 @@ fun AppAlertDialogContent(
     ) {
         // Yohaku 对话框呼吸留白：12dp 外边距 + 衬线 Medium 标题 + 发丝线分隔动作栏
         Column(Modifier.padding(DesignTokens.spacingMd)) {
-            title?.let {
-                Text(
-                    text = it,
-                    color = colors.headingText,
-                    fontFamily = DesignTokens.serifFamily,
-                    fontWeight = DesignTokens.headingWeight,
-                    fontSize = 19.sp,
-                    lineHeight = 25.sp,
-                    modifier = Modifier.padding(
-                        horizontal = DesignTokens.spacingDefault,
-                        vertical = DesignTokens.spacingDefault,
+            title?.let { text ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = text,
+                        color = colors.headingText,
+                        fontFamily = DesignTokens.serifFamily,
+                        fontWeight = DesignTokens.headingWeight,
+                        fontSize = 19.sp,
+                        lineHeight = 25.sp,
+                        modifier = Modifier.weight(1f).padding(DesignTokens.spacingDefault),
                     )
-                )
+                    titleAction?.invoke()
+                }
             }
             // weight+scroll: 长消息(如错误堆栈)收进可滚区, 按钮行恒可见——对齐 AlertDialog 消息区 ScrollView+按钮钉底
             message?.let {
