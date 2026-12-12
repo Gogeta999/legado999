@@ -57,6 +57,9 @@ import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 import io.legado.app.utils.FlowBus
 import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.bookshelf
+import legado.ui.generated.resources.bookshelf_group_basis
+import legado.ui.generated.resources.bookshelf_group_content_type
+import legado.ui.generated.resources.bookshelf_group_custom
 import legado.ui.generated.resources.bookshelf_layout
 import legado.ui.generated.resources.bookshelf_list_intro_lines
 import legado.ui.generated.resources.bookshelf_list_show_intro
@@ -126,6 +129,9 @@ fun BookshelfLayoutConfigDialog(onDismiss: () -> Unit) {
         prefs.putInt(PreferKey.bookshelfSort, 0)
     }
     val groupStyle = remember { mutableIntStateOf(initGroupStyle) }
+    var groupByType by remember {
+        mutableStateOf(prefs.getBoolean(PreferKey.bookshelfGroupByContentType))
+    }
     val bookshelfSort = remember { mutableIntStateOf(initSort) }
     val fixedWidthMode = remember { mutableStateOf(appConfig.bookshelfFixedWidthMode) }
     val gridWidthText = remember { mutableStateOf(appConfig.bookshelfGridWidth.toString()) }
@@ -161,6 +167,10 @@ fun BookshelfLayoutConfigDialog(onDismiss: () -> Unit) {
                 onDismiss()
                 var notifyMain = false
                 var recreate = false
+                if (groupByType != prefs.getBoolean(PreferKey.bookshelfGroupByContentType)) {
+                    prefs.putBoolean(PreferKey.bookshelfGroupByContentType, groupByType)
+                    notifyMain = true
+                }
                 if (appConfig.bookGroupStyle != groupStyle.intValue) {
                     prefs.putInt(PreferKey.bookGroupStyle, groupStyle.intValue)
                     notifyMain = true
@@ -224,6 +234,16 @@ fun BookshelfLayoutConfigDialog(onDismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = DesignTokens.spacingDefault, vertical = DesignTokens.spacingDefault),
         ) {
+            AppDropdownField(
+                label = stringResource(Res.string.bookshelf_group_basis),
+                options = listOf(
+                    stringResource(Res.string.bookshelf_group_custom),
+                    stringResource(Res.string.bookshelf_group_content_type),
+                ),
+                selectedIndex = if (groupByType) 1 else 0,
+                onSelect = { groupByType = it == 1 },
+                modifier = Modifier.fillMaxWidth(),
+            )
             AppDropdownField(
                 label = stringResource(Res.string.group_style),
                 options = groupStyles,

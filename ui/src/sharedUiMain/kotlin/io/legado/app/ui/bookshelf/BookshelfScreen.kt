@@ -169,6 +169,12 @@ fun BookshelfScreen(
             launch { FlowBus.with(EventBus.BOOKSHELF_REFRESH).collect { configTick++ } }
         }
     }
+    val prefs = PreferenceProviders.get()
+    val groupByType = remember(configTick) { prefs.getBoolean(PreferKey.bookshelfGroupByContentType) }
+    val shelfSort = appConfig.bookshelfSort
+    LaunchedEffect(viewModel, groupByType, shelfSort) {
+        viewModel.setGroupByContentType(groupByType, shelfSort)
+    }
     // 稳定化透传到条目层的回调/封面槽: 上层 (MainRoute 等) 重组会新建 lambda 实例,
     // 直接透传时每次上层重组 → 本屏重组 → 各分组页参数变化 → LazyGrid content 重建 →
     // 全部可见条目全量重组 (Compose 对 item 参数按 == 比较, 新 lambda 必不等)。
@@ -186,8 +192,9 @@ fun BookshelfScreen(
     val stableOnBookLongClick: (Book, String?) -> Unit =
         remember { { book, token -> currentOnBookLongClick.value(book, token) } }
     val currentOnGroupLongClick = rememberUpdatedState(onGroupLongClick)
+    val currentGroupByType = rememberUpdatedState(groupByType)
     val stableOnGroupLongClick: (BookGroup) -> Unit =
-        remember { { group -> currentOnGroupLongClick.value(group) } }
+        remember { { group -> if (!currentGroupByType.value) currentOnGroupLongClick.value(group) } }
     val currentOnRefresh = rememberUpdatedState<() -> Unit>({ viewModel.upToc() })
     val stableOnRefresh: () -> Unit = remember { { currentOnRefresh.value() } }
     // 分组样式分流 (对照 MainActivity.getFragmentId: bookGroupStyle==1 走 BookshelfFragment2)
@@ -205,6 +212,7 @@ fun BookshelfScreen(
             gotoTopTick = gotoTopTick,
             configTick = configTick,
             isRootTop = isRootTop,
+            groupByType = groupByType,
         )
         return
     }
@@ -214,6 +222,7 @@ fun BookshelfScreen(
     val groupCoverSlot: @Composable (BookGroup, Modifier, CoverSlotRatio, Int) -> Unit =
         DefaultGroupCoverSlot
     val groups by viewModel.bookGroups.collectAsState()
+    val groupsLoaded by viewModel.groupsLoaded.collectAsState()
     val currentGroupId by viewModel.currentGroupId.collectAsState()
     // 单一数据源: 页数据/顶栏计数均读 VM 缓存切片 (未访问过的分组无条目, 顶栏显示 "..")
     val booksCache by viewModel.booksCache.collectAsState()
@@ -250,13 +259,18 @@ fun BookshelfScreen(
     // pager 滑动结束 (settledPage) → 同步 currentGroupId。
     // 不用 currentPage，避免手势过程中频繁改写全局选择状态。
     // 同时持久化 tab 位置 (对照 BookshelfFragment1.onTabSelected: AppConfig.saveTabPosition = position)
-    val prefs = PreferenceProviders.get()
-    LaunchedEffect(pagerState, groups) {
-        if (groups.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(pagerState, groups, groupByType) {
+        if (groups.isEmpty() || groups != viewModel.bookGroups.value) return@LaunchedEffect
+        if (groupByType) {
+            // 类型分组出现或消失时按 ID 对齐，避免同一页码跳到下一种类型。
+            val selected = groups.indexOfFirst { it.groupId == viewModel.currentGroupId.value }
+            pagerState.scrollToPage(selected.coerceAtLeast(0))
+        }
         snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (groups != viewModel.bookGroups.value) return@collect
             groups.getOrNull(page)?.let { group ->
                 viewModel.selectGroup(group.groupId)
-                prefs.putInt(PreferKey.saveTabPosition, page)
+                if (!groupByType) prefs.putInt(PreferKey.saveTabPosition, page)
             }
         }
     }
@@ -265,8 +279,8 @@ fun BookshelfScreen(
     // 只改 currentGroupId, 实际滚动交给下面的同步 effect (单一滚动源, 无竞态)。
     val savedTabPosition = remember { appConfig.saveTabPosition }
     var tabRestored by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(groups.size) {
-        if (tabRestored || groups.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(groups.size, groupByType) {
+        if (groupByType || tabRestored || groups.isEmpty()) return@LaunchedEffect
         tabRestored = true
         groups.getOrNull(savedTabPosition)?.let { viewModel.selectGroup(it.groupId) }
     }
@@ -311,9 +325,11 @@ fun BookshelfScreen(
         )
         if (groups.isEmpty()) {
             // 对照 BookshelfFragment1.upGroup: 无可见分组时自愈, 启用"全部"分组
-            LaunchedEffect(Unit) {
-                withContext(IoDispatcher) {
-                    AppDbProviders.get().bookGroupDao.enableGroup(BookGroup.IdAll)
+            if (!groupByType && groupsLoaded) {
+                LaunchedEffect(Unit) {
+                    withContext(IoDispatcher) {
+                        AppDbProviders.get().bookGroupDao.enableGroup(BookGroup.IdAll)
+                    }
                 }
             }
             // 无分组时显示空状态 (ShelfBooksContent 内部居中提示 bookshelf_empty)

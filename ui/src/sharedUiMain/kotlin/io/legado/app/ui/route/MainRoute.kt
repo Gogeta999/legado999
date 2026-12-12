@@ -1116,7 +1116,7 @@ private fun BookshelfTabContent(
             onShowAddBookByUrlAlert = { showAddByUrl = true },
             // 对照原版 BaseBookshelfFragment: startActivity<BookshelfManageActivity> {
             //   putExtra("groupId", groupId) } — 管理页只显示书架当前选中分组的书
-            onOpenBookshelfManage = { navigator.push(AppRoute.BookshelfManage(currentGroupId)) },
+            onOpenBookshelfManage = { navigator.push(AppRoute.BookshelfManage(viewModel.managementGroupId)) },
             onShowGroupManage = { showGroupManage = true },
             onImportBookshelf = { showImportShelf = true },
             onShowAppLog = { showAppLog = true },

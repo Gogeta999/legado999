@@ -13,10 +13,12 @@ import io.legado.app.help.coroutine.IoDispatcher
 import io.legado.app.help.service.UpdateBookCallback
 import io.legado.app.help.service.UpdateBookCallbacks
 import io.legado.app.help.service.UpdateBookShared
+import io.legado.app.ui.compose.platform.syncGetString
 import io.legado.app.ui.root.screenModelScope
 import io.legado.app.utils.FlowBus
 import io.legado.app.utils.cnCompare
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -115,6 +117,9 @@ class BookshelfViewModel {
     private val _bookGroups = MutableStateFlow<List<BookGroup>>(emptyList())
     val bookGroups: StateFlow<List<BookGroup>> = _bookGroups.asStateFlow()
 
+    private val _groupsLoaded = MutableStateFlow(false)
+    val groupsLoaded: StateFlow<Boolean> = _groupsLoaded.asStateFlow()
+
     private val _currentGroupId = MutableStateFlow(BookGroup.IdAll)
     val currentGroupId: StateFlow<Long> = _currentGroupId.asStateFlow()
 
@@ -167,6 +172,18 @@ class BookshelfViewModel {
 
     /** 分组列表流订阅 job */
     private var bookGroupsJob: Job? = null
+
+    @Volatile
+    private var groupByContentType = false
+    private var contentGroupSort = 0
+    private var lastCustomGroupId = BookGroup.IdAll
+    private var lastContentGroupId = BookGroup.IdAll
+
+    val managementGroupId: Long
+        get() {
+            val selected = _currentGroupId.value
+            return if (groupByContentType && selected == BookGroup.IdRoot) BookGroup.IdAll else selected
+        }
 
     /**
      * 书架订阅开关。当前唯一驱动方是 BookshelfScreen 的 `LaunchedEffect(Unit)` —— 书架页组合期恒 true,
@@ -230,23 +247,52 @@ class BookshelfViewModel {
             ensureGroupFlow(_currentGroupId.value)
             composedGroupIds.value.forEach { ensureGroupFlow(it) }
         } else {
-            bookGroupsJob?.cancel()
-            bookGroupsJob = null
-            // 先整体摘除再取消: 取消会同步跑 job 的 finally 摘除, 先摘除保证返回时登记已清空
-            booksFlowJobs.getAndSet(emptyMap()).values.forEach { it.cancel() }
+            stopShelfFlows()
+        }
+    }
+
+    private fun stopShelfFlows() {
+        bookGroupsJob?.cancel()
+        bookGroupsJob = null
+        booksFlowJobs.getAndSet(emptyMap()).values.forEach { it.cancel() }
+    }
+
+    fun setGroupByContentType(enabled: Boolean, sort: Int) {
+        if (groupByContentType == enabled && (!enabled || contentGroupSort == sort)) return
+        stopShelfFlows()
+        if (groupByContentType != enabled) {
+            if (enabled) lastCustomGroupId = _currentGroupId.value
+            else lastContentGroupId = _currentGroupId.value
+            groupByContentType = enabled
+            _groupsLoaded.value = false
+            _currentGroupId.value = if (enabled) lastContentGroupId else lastCustomGroupId
+            _booksCache.value = emptyMap()
+            _books.value = emptyList()
+            _bookGroups.value = emptyList()
+        }
+        contentGroupSort = sort
+        if (active) {
+            startBookGroupsFlow()
+            (composedGroupIds.value + _currentGroupId.value).forEach { ensureGroupFlow(it) }
         }
     }
 
     /** 订阅可见分组列表 (flowShow), 对照 app 端 bookGroupDao.flowShow(). */
     private fun startBookGroupsFlow() {
         if (bookGroupsJob != null) return
+        if (groupByContentType) {
+            startContentGroupsFlow()
+            return
+        }
         bookGroupsJob = scope.launch {
             // distinctUntilChanged: Room 流在 bookGroup 表任意变更时都重查发射,
             // 内容相同的发射会让顶层整树重组 (顶栏 + 各分组页参数比较)
             bookGroupDao.flowShow().distinctUntilChanged().conflate().catch {
                 AppLog.put("书架分组数据加载出错", it)
             }.collect { groups ->
+                if (groupByContentType) return@collect
                 _bookGroups.value = groups
+                _groupsLoaded.value = true
                 // 分组开关快照更新后重评当前/已组合分组的非空缓存: 关闭期间未消耗一次性
                 // 标记的组, 打开后立即补触发一次 (每进程一次, 已触发过的组不重跑);
                 // 已离开组合的分组缓存留存但不重评, 不为其启动自动刷新
@@ -260,6 +306,44 @@ class BookshelfViewModel {
                     selectGroup(groups.first().groupId)
                 }
             }
+        }
+    }
+
+    @OptIn(FlowPreview::class)
+    private fun startContentGroupsFlow() {
+        bookGroupsJob = scope.launch(Dispatchers.Main.immediate) {
+            val autoUpdateAll = bookGroupDao.getByID(BookGroup.IdAll)?.show == true
+            bookDao.flowByGroup(BookGroup.IdAll)
+                .distinctUntilChanged()
+                .debounce(100)
+                .map { books ->
+                    val sorted = sortBooks(books, contentGroupSort)
+                    val grouped = sorted.groupBy { BookshelfContentGroup.of(it).groupId }
+                    grouped + (BookGroup.IdAll to sorted)
+                }
+                .flowOn(IoDispatcher)
+                .catch { AppLog.put("按内容类型加载书架失败", it) }
+                .collect { contents ->
+                    val groups = buildList {
+                        add(BookGroup(groupId = BookGroup.IdAll, groupName = syncGetString("all")))
+                        for (category in BookshelfContentGroup.entries) {
+                            if (contents.containsKey(category.groupId)) {
+                                add(BookGroup(groupId = category.groupId, groupName = category.title))
+                            }
+                        }
+                    }
+                    val selected = _currentGroupId.value
+                    if (selected != BookGroup.IdRoot && selected !in contents) {
+                        _currentGroupId.value = BookGroup.IdAll
+                    }
+                    _booksCache.value = contents
+                    _books.value = contents[managementGroupId].orEmpty()
+                    _bookGroups.value = groups
+                    _groupsLoaded.value = true
+                    if (autoUpdateAll && _currentGroupId.value == BookGroup.IdAll) {
+                        autoUpdateGroup(BookGroup.IdAll, contents[BookGroup.IdAll].orEmpty())
+                    }
+                }
         }
     }
 
@@ -315,6 +399,7 @@ class BookshelfViewModel {
     /** 分组书籍流发射回调: 回填缓存, 触发自动更新, 当前分组同步 [_books] (去重由
      *  distinctUntilChanged 与 StateFlow 按 [Book.equals] 全字段语义承接) */
     private suspend fun onGroupBooks(groupId: Long, list: List<Book>) {
+        if (groupByContentType) return
         updateBooksCache(groupId, list)
         autoUpdateGroup(groupId, list)
         if (groupId == _currentGroupId.value) {
@@ -336,7 +421,7 @@ class BookshelfViewModel {
 
     /** 书架激活时确保流在跑 (active 门控: 不可见时零 DB 订阅) */
     fun ensureGroupFlow(groupId: Long) {
-        if (!active) return
+        if (!active || groupByContentType || BookshelfContentGroup.fromGroupId(groupId) != null) return
         startGroupFlow(groupId)
     }
 
@@ -412,13 +497,17 @@ class BookshelfViewModel {
      * - 切换瞬间用缓存快照回填 [_books], 免掉重启流前的一帧空态
      */
     fun selectGroup(groupId: Long) {
+        val isContentGroup = BookshelfContentGroup.fromGroupId(groupId) != null
+        if (groupByContentType != isContentGroup && groupId != BookGroup.IdAll && groupId != BookGroup.IdRoot) {
+            return
+        }
         if (_currentGroupId.value == groupId) {
             ensureGroupFlow(groupId)
             return
         }
         val previous = _currentGroupId.value
         _currentGroupId.value = groupId
-        _books.value = booksCache.value[groupId].orEmpty()
+        _books.value = booksCache.value[managementGroupId].orEmpty()
         detachGroupJob(previous)?.cancel()
         detachGroupJob(groupId)?.cancel()
         // 不可见时不订阅 (对照原版切到非 RESUMED 后不收集), 恢复时由 setBookshelfActive 重订

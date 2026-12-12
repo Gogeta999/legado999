@@ -8,6 +8,7 @@ object PreferKey {
     const val userAgent = "userAgent"
     const val showUnread = "showUnread"
     const val bookGroupStyle = "bookGroupStyle"
+    const val bookshelfGroupByContentType = "bookshelfGroupByContentType"
     const val useDefaultCover = "useDefaultCover"
     const val coverShowName = "coverShowName"
     const val coverShowAuthor = "coverShowAuthor"
