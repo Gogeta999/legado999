@@ -1,6 +1,9 @@
 ﻿package io.legado.app.ui.dialog
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.DropdownMenuItem
+import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,10 +12,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.legado.app.ui.compose.component.AlertButton
 import io.legado.app.ui.compose.component.AppAlertDialog
+import io.legado.app.ui.compose.component.AppDropdownMenu
+import io.legado.app.ui.compose.component.AppTextButton
 import io.legado.app.ui.compose.component.AppUnderlineTextField
+import io.legado.app.ui.compose.theme.AppTheme
 import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.cancel
 import legado.ui.generated.resources.ok
+import legado.ui.generated.resources.text_input_templates
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -27,6 +34,8 @@ import org.jetbrains.compose.resources.stringResource
  * @param message 副标题/说明 (可选, 显示在输入框上方)
  * @param initialValue 输入框初始值
  * @param hint 输入框 label
+ * @param placeholder 输入框为空时显示的提示
+ * @param templates 标题栏可选模板，选择后仅填入文本
  * @param neutralButton 左置按钮 (可选, 对齐原版 alert DSL neutralButton 槽位, 如导入书单"选择文件";
  *        dismissOnClick 默认 false, 由调用方控制关闭时机)
  * @param onConfirm 确认回调, 携带用户输入文本 (空串也回调, 由调用方决定是否过滤)
@@ -39,10 +48,15 @@ fun TextInputDialog(
     initialValue: String = "",
     hint: String? = null,
     neutralButton: AlertButton? = null,
+    placeholder: String? = null,
+    templates: Map<String, String> = emptyMap(),
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var text by remember { mutableStateOf(initialValue) }
+    val titleAction: (@Composable () -> Unit)? = if (templates.isEmpty()) null else {
+        { TextTemplateMenu(templates) { text = it } }
+    }
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = title,
@@ -52,6 +66,7 @@ fun TextInputDialog(
         },
         cancelButton = AlertButton(text = stringResource(Res.string.cancel)),
         neutralButton = neutralButton,
+        titleAction = titleAction,
     ) {
         // 外围间距由 AppTextField 组件统一 (左右下各 4dp), 调用点不再叠加
         // 多行 (singleLine 默认 false), 对齐原版 DialogEditTextBinding 的 AutoCompleteTextView
@@ -59,7 +74,26 @@ fun TextInputDialog(
             value = text,
             onValueChange = { text = it },
             label = hint,
+            placeholder = placeholder,
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+@Composable
+private fun TextTemplateMenu(templates: Map<String, String>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        AppTextButton(stringResource(Res.string.text_input_templates)) { expanded = true }
+        AppDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            templates.forEach { (label, value) ->
+                DropdownMenuItem(onClick = {
+                    expanded = false
+                    onSelect(value)
+                }) {
+                    Text(label, color = AppTheme.colors.primaryText)
+                }
+            }
+        }
     }
 }
