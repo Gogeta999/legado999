@@ -63,6 +63,7 @@ internal fun BookshelfScreen2(
     // 主界面是否栈顶 (对照原版: 仅主界面可见收到返回键时才调 BookshelfFragment2.back())。
     // 主界面压栈 (阅读器/详情/WebView 等打开) 时为 false, 分组返回拦截随之失效
     isRootTop: Boolean = true,
+    groupByType: Boolean = false,
 ) {
     val eInk = LocalEInk.current
     val appConfig = remember { AppConfigProviders.get() }
@@ -94,24 +95,39 @@ internal fun BookshelfScreen2(
 
     // 当前层级: IdRoot=根级, 其他=已进入的分组 (对照 BookshelfFragment2.groupId)
     // rememberSaveable: 页面脱离组合 (进入详情页) 与重建出栈时保留已进入的分组
-    var groupId by rememberSaveable { mutableStateOf(BookGroup.IdRoot) }
+    val customFolder = rememberSaveable { mutableStateOf(BookGroup.IdRoot) }
+    val contentFolder = rememberSaveable { mutableStateOf(BookGroup.IdRoot) }
+    val selectedFolder = if (groupByType) contentFolder else customFolder
+    var groupId by selectedFolder
     // 各层级独立保存滚动状态: 根级复用外部 scrollState, 各具体分组用独立 rememberSaveable
     val currentScrollState = rememberSaveable(groupId, saver = ShelfScrollState.Saver) {
         if (groupId == BookGroup.IdRoot) scrollState else ShelfScrollState()
     }
     // 层级变化驱动 VM 切换当前分组 (排序配置由 VM.upSort 重启时重读);
     // 样式2 是单页导航: 切换时释放旧分组流 (不持有历史分组, 对齐原版单流重启)
-    LaunchedEffect(groupId) { viewModel.selectGroup(groupId) }
+    LaunchedEffect(groupId, groupByType) { viewModel.selectGroup(groupId) }
+    LaunchedEffect(groups, groupId, groupByType) {
+        if (groupByType && groups.isNotEmpty() && groupId != BookGroup.IdRoot &&
+            groups.none { it.groupId == groupId }
+        ) {
+            groupId = BookGroup.IdRoot
+        }
+    }
     DisposableEffect(groupId) {
         onDispose { viewModel.releaseGroupFlow(groupId) }
     }
     val books = booksCache[groupId].orEmpty()
+    val visibleScope = if (groupByType && groupId == BookGroup.IdRoot) {
+        booksCache[BookGroup.IdAll].orEmpty()
+    } else {
+        books
+    }
     // 稳定化透传回调: 引用恒定, 避免本屏重组 → 条目层全量重组合 (同 BookshelfScreen 策略);
     // onRefresh 内部经 rememberUpdatedState 读最新 books (捕获旧引用会刷旧书)
-    val currentBooks = rememberUpdatedState(books)
+    val currentBooks = rememberUpdatedState(visibleScope)
     val stableOnRefresh: () -> Unit = remember { { viewModel.upToc(currentBooks.value) } }
     // groupId 是 remember 的 delegate 引用, lambda 捕获后恒定, 可一次创建
-    val stableOnGroupClick: (BookGroup) -> Unit = remember { { groupId = it.groupId } }
+    val stableOnGroupClick: (BookGroup) -> Unit = remember(selectedFolder) { { groupId = it.groupId } }
 
     // 对照 getItems(): 根级 = 分组 + 未分组书籍, 分组内 = 只有书籍
     val items: List<Any> = remember(groupId, groups, books) {
@@ -122,8 +138,8 @@ internal fun BookshelfScreen2(
     val group = groups.find { it.groupId == groupId }
     val rootTitle = stringResource(Res.string.bookshelf)
     val baseTitle = group?.groupName ?: rootTitle
-    val title = if (showGroupCount) "$baseTitle (${books.size})" else baseTitle
-    val refreshEnabled = books.isNotEmpty()
+    val title = if (showGroupCount) "$baseTitle (${visibleScope.size})" else baseTitle
+    val refreshEnabled = visibleScope.isNotEmpty()
 
     // 对照 BookshelfFragment2.back(): 分组内消费返回事件回根级, 根级不消费 (交给宿主双击退出)。
     // isRootTop 门控: 栈内页面保持同一 Composition, 压栈页面打开时不可见书架页仍注册着本拦截器;

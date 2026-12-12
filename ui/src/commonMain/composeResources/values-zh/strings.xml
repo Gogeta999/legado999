@@ -198,6 +198,9 @@
     <string name="book_type">类型：</string>
     <string name="bookshelf_cover_height">列表模式下封面高度</string>
     <string name="bookshelf_layout">书架布局</string>
+    <string name="bookshelf_group_basis">分组依据</string>
+    <string name="bookshelf_group_custom">自定义分组</string>
+    <string name="bookshelf_group_content_type">内容类型</string>
     <string name="bookshelf_management">书籍管理</string>
     <string name="author">作者</string>
     <string name="cookie">清除 Cookie</string>

@@ -9,6 +9,7 @@ import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isImage
 import io.legado.app.help.book.isVideo
 import io.legado.app.help.coroutine.IoDispatcher
+import io.legado.app.ui.bookshelf.BookshelfContentGroup
 import io.legado.app.ui.root.ScreenModel
 import io.legado.app.ui.root.screenModelScope
 import io.legado.app.utils.cnCompare
@@ -107,7 +108,8 @@ class BookshelfManageScreenModel(
     private fun initGroup(groupId: Long) {
         _state.update { it.copy(groupId = groupId) }
         scope.launch(IoDispatcher) {
-            val name = appDb.bookGroupDao.getByID(groupId)?.groupName ?: noGroupLabel
+            val name = BookshelfContentGroup.fromGroupId(groupId)?.title
+                ?: appDb.bookGroupDao.getByID(groupId)?.groupName ?: noGroupLabel
             _state.update {
                 it.copy(
                     groupName = name,
@@ -122,7 +124,12 @@ class BookshelfManageScreenModel(
         booksFlowJob?.cancel()
         booksFlowJob = scope.launch {
             val bookSort = resolveBookSort(groupId)
-            appDb.bookDao.flowByGroup(groupId).map { list ->
+            val contentGroup = BookshelfContentGroup.fromGroupId(groupId)
+            val storedGroupId = if (contentGroup == null) groupId else BookGroup.IdAll
+            appDb.bookDao.flowByGroup(storedGroupId).map { books ->
+                val list = contentGroup?.let { category ->
+                    books.filter { BookshelfContentGroup.of(it) == category }
+                } ?: books
                 when (bookSort) {
                     1 -> list.sortedByDescending { it.latestChapterTime }
                     2 -> list.sortedWith { o1, o2 -> o1.name.cnCompare(o2.name) }

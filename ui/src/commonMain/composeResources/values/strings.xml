@@ -198,6 +198,9 @@
     <string name="book_type">Type:</string>
     <string name="bookshelf_cover_height">Cover height in list mode</string>
     <string name="bookshelf_layout">Layout</string>
+    <string name="bookshelf_group_basis">Group by</string>
+    <string name="bookshelf_group_custom">Custom groups</string>
+    <string name="bookshelf_group_content_type">Content type</string>
     <string name="bookshelf_management">Book management</string>
     <string name="author">Author</string>
     <string name="cookie">Clear cookie</string>

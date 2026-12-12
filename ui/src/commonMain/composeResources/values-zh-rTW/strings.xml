@@ -37,6 +37,9 @@
     <string name="column_count">列數</string>
     <string name="grid_width_dp">寬度</string>
     <string name="bookshelf_layout">書架布局</string>
+    <string name="bookshelf_group_basis">分組依據</string>
+    <string name="bookshelf_group_custom">自訂分組</string>
+    <string name="bookshelf_group_content_type">內容類型</string>
     <string name="view">檢視</string>
     <string name="book_local">新增本機</string>
     <string name="book_source">書源</string>
