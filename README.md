@@ -22,6 +22,7 @@
   <a href="#支持平台">支持平台</a> ·
   <a href="#主要功能">主要功能</a> ·
   <a href="#下载与上手">下载</a> ·
+  <a href="#神秘礼物">神秘礼物</a> ·
   <a href="#url-导入与-api">API</a> ·
   <a href="#致谢">致谢</a>
 </p>
@@ -87,6 +88,12 @@
 > **新用户提示**
 >
 > 本软件本身不提供任何书籍内容，需要手动导入书源或本地电子书。常见用法与写源指南可查阅 [官方帮助文档](https://www.yuque.com/legado/wiki) 或内置 [帮助文档](/ui/src/commonMain/composeResources/files/web/help/md/appHelp.md)。
+
+## 神秘礼物
+
+🎁 **[一键导入神秘礼物](https://api.ash999.fun/api/legado/gift/open)**，在 Legado999 中预览并确认导入书源。
+
+如果浏览器没有唤起 App，可以 [打开礼物页](https://api.ash999.fun/api/legado/gift) 再点「一键导入」，也可以 [下载书源 JSON](https://api.ash999.fun/api/legado/gift.json) 手动导入。
 
 ## URL 导入与 API
 
