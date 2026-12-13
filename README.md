@@ -91,9 +91,9 @@
 
 ## 神秘礼物
 
-🎁 **[一键导入神秘礼物](https://api.ash999.fun/api/legado/gift/open)**，在 Legado999 中预览并确认导入书源。
+🎁 **[打开神秘礼物](https://gogeta999.github.io/legado999/gift/)**，点击「一键导入」，在 Legado999 中预览并确认书源。
 
-如果浏览器没有唤起 App，可以 [打开礼物页](https://api.ash999.fun/api/legado/gift) 再点「一键导入」，也可以 [下载书源 JSON](https://api.ash999.fun/api/legado/gift.json) 手动导入。
+也可以 [下载书源 JSON](https://gogeta999.github.io/legado999/gift/bookSourceGift.json) 手动导入。
 
 ## URL 导入与 API
 
