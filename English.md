@@ -22,6 +22,7 @@
   <a href="#platforms">Platforms</a> ·
   <a href="#features">Features</a> ·
   <a href="#download--getting-started">Download</a> ·
+  <a href="#mystery-gift">Mystery Gift</a> ·
   <a href="#url-import--api">API</a> ·
   <a href="#credits">Credits</a>
 </p>
@@ -87,6 +88,12 @@ Built with Kotlin Multiplatform and Compose Multiplatform from a shared codebase
 > **New User?**
 >
 > Legado999 does not include any books or content by default—you will need to import book sources or local files. See the [official documentation](https://www.yuque.com/legado/wiki) or the built-in [Help Guide](/ui/src/commonMain/composeResources/files/web/help/md/appHelp.md) to get started.
+
+## Mystery Gift
+
+🎁 **[Open the Mystery Gift](https://gogeta999.github.io/legado999/gift/)** and select **一键导入** (One-click import). Review and confirm the book sources in Legado999.
+
+You can also [download the book source JSON](https://gogeta999.github.io/legado999/gift/bookSourceGift.json) and import it manually.
 
 ## URL Import & API
 
