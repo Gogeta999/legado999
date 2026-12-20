@@ -82,6 +82,9 @@ import legado.ui.generated.resources.ai_bg_bubble_completed
 import legado.ui.generated.resources.ai_bg_bubble_failed
 import legado.ui.generated.resources.ai_bg_bubble_running_fix
 import legado.ui.generated.resources.ai_bg_bubble_running_gen
+import legado.ui.generated.resources.ai_bg_toast_done_fix
+import legado.ui.generated.resources.ai_bg_toast_done_gen
+import legado.ui.generated.resources.ai_bg_toast_failed
 import legado.ui.generated.resources.ai_diag_category_config
 import legado.ui.generated.resources.ai_diag_category_connect
 import legado.ui.generated.resources.ai_diag_category_dns
@@ -127,6 +130,34 @@ fun AiBackgroundTaskOverlay(
     val strApplyFailedTemplate = stringResource(Res.string.ai_source_fix_apply_failed)
     val strGenSavedTemplate = stringResource(Res.string.ai_source_gen_saved_toast)
     val strGenSaveFailedTemplate = stringResource(Res.string.ai_source_gen_save_failed)
+    val strToastDoneFix = stringResource(Res.string.ai_bg_toast_done_fix)
+    val strToastDoneGen = stringResource(Res.string.ai_bg_toast_done_gen)
+    val strToastFailed = stringResource(Res.string.ai_bg_toast_failed)
+
+    // 后台气泡模式下任务完成或报错时给出 App 内 Toast 提醒，方便看书时第一时间知晓
+    var notifiedTaskId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(currentTask.id, currentTask.status, currentTask.minimized) {
+        if (!currentTask.minimized || currentTask.isRunning || notifiedTaskId == currentTask.id) return@LaunchedEffect
+        notifiedTaskId = currentTask.id
+        val msg = when (currentTask.status) {
+            AiBackgroundTaskStatus.COMPLETED -> {
+                val summary = currentTask.stageLabel.ifBlank { currentTask.title }
+                if (currentTask.kind == AiBackgroundTaskKind.GENERATE) {
+                    strToastDoneGen.replace("%1\$s", summary)
+                } else {
+                    strToastDoneFix.replace("%1\$s", summary)
+                }
+            }
+            AiBackgroundTaskStatus.FAILED -> {
+                val errBrief = (currentTask.errorMessage ?: currentTask.title).take(40)
+                strToastFailed.replace("%1\$s", errBrief)
+            }
+            AiBackgroundTaskStatus.RUNNING -> null
+        }
+        if (!msg.isNullOrBlank()) {
+            Toasters.get().toast(msg)
+        }
+    }
 
     fun persistFromOverlay(
         taskSnapshot: AiBackgroundTask,
@@ -336,7 +367,10 @@ private fun AiFloatingTaskBubble(
                 }
                 stringResource(Res.string.ai_bg_bubble_running_gen, done, task.generateStages.size.coerceAtLeast(5))
             } else {
-                stringResource(Res.string.ai_bg_bubble_running_fix)
+                task.stageLabel
+                    .substringAfter(" · ", missingDelimiterValue = task.stageLabel)
+                    .trim()
+                    .ifBlank { stringResource(Res.string.ai_bg_bubble_running_fix) }
             }
             buildString {
                 append(base)
@@ -580,6 +614,7 @@ fun AiErrorDiagnosticsCard(
                 if (diagnostics.elapsedMs > 0L) add("耗时: ${formatElapsedBrief(diagnostics.elapsedMs)}")
                 if (diagnostics.promptChars > 0) add("输入: ${formatCompactChars(diagnostics.promptChars)}")
                 if (diagnostics.streamedChars > 0) add("已收: ${diagnostics.streamedChars}字")
+                diagnostics.tokenUsage?.takeIf { it.hasData }?.let { add("Token: ${it.formatCompact()}") }
                 diagnostics.httpCode?.let { add("HTTP $it") }
             }
             if (metaItems.isNotEmpty()) {

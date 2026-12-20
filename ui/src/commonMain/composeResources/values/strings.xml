@@ -1973,4 +1973,11 @@
     <string name="ai_source_fix_deep_mode_desc">Fast targeted edit by default; enable to inspect site scripts and run verification</string>
     <string name="ai_source_fix_stream_progress">Received %1$d chars · %2$ds</string>
     <string name="ai_source_fix_auto_applied_banner">Verified and auto-applied to book source</string>
+    <string name="ai_token_usage_label">Tokens: %1$s</string>
+    <string name="ai_running_steps_title">Activity</string>
+    <string name="ai_running_current_step">Now: %1$s</string>
+    <string name="ai_running_thinking_hint">Reasoning models may take a moment; tap Run in background to keep reading.</string>
+    <string name="ai_bg_toast_done_fix">AI fix complete: %1$s (tap bubble to review)</string>
+    <string name="ai_bg_toast_done_gen">AI source generated: %1$s (tap bubble to save)</string>
+    <string name="ai_bg_toast_failed">AI task failed: %1$s (tap bubble for details)</string>
 </resources>

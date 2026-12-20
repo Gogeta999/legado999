@@ -76,6 +76,7 @@ import legado.ui.generated.resources.ai_api_config_unconfigured
 import legado.ui.generated.resources.ai_api_preset_custom
 import legado.ui.generated.resources.ai_bg_run_in_background
 import legado.ui.generated.resources.ai_source_fix_config_btn
+import legado.ui.generated.resources.ai_token_usage_label
 import legado.ui.generated.resources.ai_source_fix_not_configured_title
 import legado.ui.generated.resources.ai_source_fix_open_config
 import legado.ui.generated.resources.ai_source_fix_retry
@@ -894,6 +895,22 @@ private fun GenerateResultPhaseContent(
                         accent = colors.info,
                     )
                 }
+                val compactTokens = result.tokenUsage?.takeIf { it.hasData }?.formatCompact().orEmpty()
+                if (compactTokens.isNotBlank()) {
+                    SemanticBadge(
+                        text = compactTokens,
+                        accent = colors.accent,
+                    )
+                }
+            }
+            val detailedTokens = result.tokenUsage?.takeIf { it.hasData }?.formatDetailed().orEmpty()
+            if (detailedTokens.isNotBlank()) {
+                Text(
+                    text = stringResource(Res.string.ai_token_usage_label, detailedTokens),
+                    color = colors.secondaryText,
+                    fontSize = 11.5.sp,
+                    fontFamily = DesignTokens.monoFamily,
+                )
             }
         }
 

@@ -24,6 +24,8 @@ data class AiAssistantProgress(
     val stageLabel: String,
     val streamedChars: Int = 0,
     val completedSteps: List<String> = emptyList(),
+    val tokenUsage: AiTokenUsage? = null,
+    val promptChars: Int = 0,
 )
 
 /** 生成和修复共享的规则知识与按需采样会话，兼容只支持普通聊天 JSON 的模型接口。 */
@@ -42,36 +44,72 @@ internal class AiSourceAssistant(
         mode: AiAssistantMode = AiAssistantMode.DEEP_REPAIR,
         seedHtmlSources: Collection<String> = emptyList(),
         stagePrefix: String = "AI 规则分析",
+        initialSteps: List<String> = emptyList(),
         onProgress: ((AiAssistantProgress) -> Unit)? = null,
     ): AiChatCompletionResult {
         val conversation = messages.toMutableList()
-        val completedSteps = mutableListOf<String>()
+        val completedSteps = initialSteps.toMutableList()
+        var accumulatedUsage = AiTokenUsage()
 
         // 1. 编辑页快速定向修改：不塞整本 ruleHelp/jsHelp、不做多轮 inspect 探测，最快最听话
         if (mode == AiAssistantMode.FAST_EDIT) {
             conversation[0] = conversation.first().copy(
                 content = conversation.first().content + "\n\n" + FAST_EDIT_PROTOCOL,
             )
-            onProgress?.invoke(AiAssistantProgress(stageLabel = "$stagePrefix · 定向修改中"))
+            val promptChars = conversation.sumOf { it.content.length }
+            val approxTokens = AiTokenUsage.estimateTokensFromCharCount(promptChars)
+            completedSteps.add("已构建定向修改提示词（输入约 ${formatCompactChars(promptChars)}，约 ${AiTokenUsage.formatTokenCount(approxTokens)} tokens）")
+            completedSteps.add("已向 ${config.model} 发起流式请求，等待首字响应")
+            onProgress?.invoke(
+                AiAssistantProgress(
+                    stageLabel = "$stagePrefix · 等待模型响应",
+                    completedSteps = completedSteps.toList(),
+                    promptChars = promptChars,
+                )
+            )
+            var sawFirstToken = false
             return try {
-                client.chatCompletions(
+                val res = client.chatCompletions(
                     config = config,
                     messages = conversation,
                     temperature = temperature,
                     maxTokens = null,
                     stageLabel = "$stagePrefix（定向快改）",
                     onStreamProgress = { sp ->
+                        if (!sawFirstToken && sp.totalChars > 0) {
+                            sawFirstToken = true
+                            val sec = ((sp.elapsedMs + 500L) / 1000L).coerceAtLeast(1L)
+                            completedSteps.add("模型已开始响应（首字 ${sec}s），正在流式接收输出")
+                        }
                         onProgress?.invoke(
                             AiAssistantProgress(
-                                stageLabel = if (sp.contentChars > 0) "$stagePrefix · 输出中" else "$stagePrefix · 思考中",
+                                stageLabel = if (sp.contentChars > 0) {
+                                    "$stagePrefix · 正在输出补丁"
+                                } else {
+                                    "$stagePrefix · 模型思考中"
+                                },
                                 streamedChars = sp.totalChars,
                                 completedSteps = completedSteps.toList(),
+                                promptChars = promptChars,
                             )
                         )
                     },
                 )
+                accumulatedUsage += res.tokenUsage
+                val usageNote = accumulatedUsage.formatCompact().takeIf { it.isNotBlank() }?.let { "，$it" }.orEmpty()
+                completedSteps.add("已收到模型完整补丁（输出 ${res.content.length} 字$usageNote）")
+                onProgress?.invoke(
+                    AiAssistantProgress(
+                        stageLabel = "$stagePrefix · 正在合并并生成改动对比",
+                        streamedChars = res.content.length,
+                        completedSteps = completedSteps.toList(),
+                        tokenUsage = accumulatedUsage.takeIf { it.hasData },
+                        promptChars = promptChars,
+                    )
+                )
+                res.copy(tokenUsage = accumulatedUsage.takeIf { it.hasData })
             } catch (e: AiServiceException) {
-                throw enrichException(e, "$stagePrefix（定向快改）", completedSteps)
+                throw enrichException(e, "$stagePrefix（定向快改）", completedSteps, accumulatedUsage)
             }
         }
 
@@ -118,16 +156,31 @@ internal class AiSourceAssistant(
         }
         conversation[0] = conversation.first().copy(content = conversation.first().content + "\n\n" + reference)
 
+        val initPromptChars = conversation.sumOf { it.content.length }
+        val scriptNote = if (allowedScriptUrls.isNotEmpty()) "，发现 ${allowedScriptUrls.size} 个外链脚本" else ""
+        completedSteps.add(
+            if (mode == AiAssistantMode.FULL_GENERATE) {
+                "已加载内置规则文档与页面上下文（输入约 ${formatCompactChars(initPromptChars)}$scriptNote）"
+            } else {
+                "已构建深度排障上下文（输入约 ${formatCompactChars(initPromptChars)}$scriptNote）"
+            }
+        )
+
         val maxRounds = if (mode == AiAssistantMode.FULL_GENERATE) MAX_GENERATE_ROUNDS else MAX_REPAIR_ROUNDS
         var elapsed = 0L
         for (round in 0..maxRounds) {
             val roundLabel = if (round == 0) stagePrefix else "$stagePrefix · 第 ${round + 1} 轮分析"
+            val currentPromptChars = conversation.sumOf { it.content.length }
+            completedSteps.add("$roundLabel：向 ${config.model} 发起流式请求（输入约 ${formatCompactChars(currentPromptChars)}）")
             onProgress?.invoke(
                 AiAssistantProgress(
-                    stageLabel = "$roundLabel · 请求模型中",
+                    stageLabel = "$roundLabel · 等待模型响应",
                     completedSteps = completedSteps.toList(),
+                    tokenUsage = accumulatedUsage.takeIf { it.hasData },
+                    promptChars = currentPromptChars,
                 )
             )
+            var sawFirstToken = false
             val result = try {
                 client.chatCompletions(
                     config = config,
@@ -136,19 +189,27 @@ internal class AiSourceAssistant(
                     maxTokens = null,
                     stageLabel = roundLabel,
                     onStreamProgress = { sp ->
+                        if (!sawFirstToken && sp.totalChars > 0) {
+                            sawFirstToken = true
+                            val sec = ((sp.elapsedMs + 500L) / 1000L).coerceAtLeast(1L)
+                            completedSteps.add("$roundLabel：模型已开始响应（首字 ${sec}s）")
+                        }
                         onProgress?.invoke(
                             AiAssistantProgress(
-                                stageLabel = if (sp.contentChars > 0) "$roundLabel · 输出中" else "$roundLabel · 思考中",
+                                stageLabel = if (sp.contentChars > 0) "$roundLabel · 正在输出" else "$roundLabel · 模型思考中",
                                 streamedChars = sp.totalChars,
                                 completedSteps = completedSteps.toList(),
+                                tokenUsage = accumulatedUsage.takeIf { it.hasData },
+                                promptChars = currentPromptChars,
                             )
                         )
                     },
                 )
             } catch (e: AiServiceException) {
-                throw enrichException(e, roundLabel, completedSteps)
+                throw enrichException(e, roundLabel, completedSteps, accumulatedUsage)
             }
             elapsed += result.latencyMs
+            accumulatedUsage += result.tokenUsage
             val root = AiBookSourcePatcher.extractJsonObject(THINK_BLOCK.replace(result.content, ""))
             val docs = (root?.get("readDocs") as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
@@ -159,10 +220,29 @@ internal class AiSourceAssistant(
                     else -> null
                 }
             }
-            if (docs.isEmpty() && urls.isEmpty()) return result.copy(latencyMs = elapsed)
+            if (docs.isEmpty() && urls.isEmpty()) {
+                val usageNote = accumulatedUsage.formatCompact().takeIf { it.isNotBlank() }?.let { "，$it" }.orEmpty()
+                completedSteps.add("$roundLabel：已收到模型规则方案$usageNote")
+                onProgress?.invoke(
+                    AiAssistantProgress(
+                        stageLabel = "$stagePrefix · 正在校验并应用补丁",
+                        streamedChars = result.content.length,
+                        completedSteps = completedSteps.toList(),
+                        tokenUsage = accumulatedUsage.takeIf { it.hasData },
+                        promptChars = currentPromptChars,
+                    )
+                )
+                return result.copy(
+                    latencyMs = elapsed,
+                    tokenUsage = accumulatedUsage.takeIf { it.hasData },
+                )
+            }
             if (round == maxRounds) {
                 if (root?.containsKey("patch") == true || root?.containsKey("bookSourceName") == true) {
-                    return result.copy(latencyMs = elapsed)
+                    return result.copy(
+                        latencyMs = elapsed,
+                        tokenUsage = accumulatedUsage.takeIf { it.hasData },
+                    )
                 }
                 val msg = "AI 已用完本轮网页分析次数（${maxRounds + 1} 轮），尚未返回可应用的规则"
                 throw AiServiceException(
@@ -174,6 +254,7 @@ internal class AiSourceAssistant(
                         model = config.model,
                         elapsedMs = elapsed,
                         completedSteps = completedSteps.toList(),
+                        tokenUsage = accumulatedUsage.takeIf { it.hasData },
                         suggestion = "可在补充说明中直接给出报错现象或关键 HTML/接口地址后重跑。",
                     ),
                 )
@@ -185,6 +266,14 @@ internal class AiSourceAssistant(
                 observed.appendLine("【内置参考 $doc】")
                 observed.appendLine(loadDoc(doc))
                 completedSteps.add("查阅内置文档 $doc")
+                onProgress?.invoke(
+                    AiAssistantProgress(
+                        stageLabel = "正在查阅内置文档 $doc",
+                        completedSteps = completedSteps.toList(),
+                        tokenUsage = accumulatedUsage.takeIf { it.hasData },
+                        promptChars = currentPromptChars,
+                    )
+                )
             }
             for (rawUrl in urls.distinct().take(MAX_PAGES)) {
                 val url = origins.firstNotNullOfOrNull { origin ->
@@ -204,8 +293,10 @@ internal class AiSourceAssistant(
                 val shortTarget = url.substringAfter("://").take(48)
                 onProgress?.invoke(
                     AiAssistantProgress(
-                        stageLabel = "正在探测 $shortTarget",
+                        stageLabel = "正在抓取 $shortTarget",
                         completedSteps = completedSteps.toList(),
+                        tokenUsage = accumulatedUsage.takeIf { it.hasData },
+                        promptChars = currentPromptChars,
                     )
                 )
                 try {
@@ -222,7 +313,7 @@ internal class AiSourceAssistant(
                     } else {
                         observed.appendLine(AiHtmlSlimmer.slimHomepageHtml(page.body, maxChars = 14_000))
                     }
-                    completedSteps.add("已读取 $shortTarget (HTTP ${page.statusCode})")
+                    completedSteps.add("已读取 $shortTarget (HTTP ${page.statusCode}，${formatCompactChars(page.body.length)})")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -249,6 +340,7 @@ internal class AiSourceAssistant(
         e: AiServiceException,
         stageLabel: String,
         completedSteps: List<String>,
+        accumulatedUsage: AiTokenUsage,
     ): AiServiceException {
         val baseDiag = e.diagnostics ?: AiErrorDiagnostics(
             category = AiErrorCategory.UNKNOWN,
@@ -256,13 +348,22 @@ internal class AiSourceAssistant(
             summary = e.message ?: "AI 执行失败",
             httpCode = e.httpCode,
         )
-        val merged = baseDiag.withStageIfBlank(stageLabel).withCompletedSteps(completedSteps.toList())
+        val merged = baseDiag
+            .withStageIfBlank(stageLabel)
+            .withCompletedSteps(completedSteps.toList())
+            .withTokenUsage(accumulatedUsage.takeIf { it.hasData })
         return AiServiceException(
             message = e.message ?: merged.summary,
             httpCode = e.httpCode,
             cause = e.cause,
             diagnostics = merged,
         )
+    }
+
+    private fun formatCompactChars(chars: Int): String = when {
+        chars >= 10_000 -> "${chars / 1_000}k字"
+        chars >= 1_000 -> "${(chars + 50) / 100 / 10.0}k字"
+        else -> "${chars}字"
     }
 
     private fun loadDoc(name: String): String = try {

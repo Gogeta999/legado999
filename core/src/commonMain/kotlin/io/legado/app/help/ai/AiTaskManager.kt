@@ -53,7 +53,9 @@ data class AiBackgroundTask(
     val finishedAtMs: Long? = null,
     val stageLabel: String = "",
     val streamedChars: Int = 0,
+    val promptChars: Int = 0,
     val completedSteps: List<String> = emptyList(),
+    val tokenUsage: AiTokenUsage? = null,
     // Fix 任务上下文与结果
     val fixRequest: AiBookSourceFixRequest? = null,
     val autoApplyOnPass: Boolean = false,
@@ -261,7 +263,9 @@ object AiTaskManager {
                 else cur.copy(
                     stageLabel = prog.stageLabel,
                     streamedChars = prog.streamedChars,
+                    promptChars = if (prog.promptChars > 0) prog.promptChars else cur.promptChars,
                     completedSteps = prog.completedSteps,
+                    tokenUsage = prog.tokenUsage ?: cur.tokenUsage,
                 )
             }
         }
@@ -316,12 +320,21 @@ object AiTaskManager {
                     }
                 }
                 updateTask(taskId) { cur ->
+                    val usage = fixResult.tokenUsage ?: cur.tokenUsage
+                    val usageSuffix = usage?.formatCompact()?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                     cur.copy(
                         status = AiBackgroundTaskStatus.COMPLETED,
                         finishedAtMs = systemCurrentTimeMillis(),
                         verifying = false,
                         autoApplied = autoAppliedOk,
-                        stageLabel = if (autoAppliedOk) "验证通过并已自动应用" else if (fixResult.hasChanges) "完成 · 共 ${fixResult.diffs.size} 处改动" else "完成 · 无改动建议",
+                        tokenUsage = usage,
+                        stageLabel = if (autoAppliedOk) {
+                            "验证通过并已自动应用$usageSuffix"
+                        } else if (fixResult.hasChanges) {
+                            "完成 · 共 ${fixResult.diffs.size} 处改动$usageSuffix"
+                        } else {
+                            "完成 · 无改动建议$usageSuffix"
+                        },
                         fixResult = fixResult,
                         errorMessage = null,
                         errorDiagnostics = null,
@@ -330,13 +343,15 @@ object AiTaskManager {
             }.onFailure { err ->
                 val diag = extractDiagnostics(err, config, fallbackStage = "AI 书源修复")
                 updateTask(taskId) { cur ->
+                    val usage = diag.tokenUsage ?: cur.tokenUsage
                     cur.copy(
                         status = AiBackgroundTaskStatus.FAILED,
                         finishedAtMs = systemCurrentTimeMillis(),
                         verifying = false,
+                        tokenUsage = usage,
                         stageLabel = diag.stage.ifBlank { "AI 修复失败" },
                         errorMessage = diag.summary,
-                        errorDiagnostics = diag.withCompletedSteps(cur.completedSteps),
+                        errorDiagnostics = diag.withCompletedSteps(cur.completedSteps).withTokenUsage(usage),
                     )
                 }
             }
@@ -397,14 +412,17 @@ object AiTaskManager {
             )
             result.onSuccess { genResult ->
                 updateTask(taskId) { cur ->
+                    val usage = genResult.tokenUsage ?: cur.tokenUsage
+                    val usageSuffix = usage?.formatCompact()?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                     cur.copy(
                         status = AiBackgroundTaskStatus.COMPLETED,
                         finishedAtMs = systemCurrentTimeMillis(),
                         title = genResult.source.bookSourceName.ifBlank { cur.title },
                         sourceUrl = genResult.source.bookSourceUrl.ifBlank { cur.sourceUrl },
+                        tokenUsage = usage,
                         generateStages = genResult.stages,
                         generateResult = genResult,
-                        stageLabel = "生成完成 · ${genResult.passedStageCount}/${genResult.totalStageCount} 通过",
+                        stageLabel = "生成完成 · ${genResult.passedStageCount}/${genResult.totalStageCount} 通过$usageSuffix",
                         errorMessage = null,
                         errorDiagnostics = null,
                     )

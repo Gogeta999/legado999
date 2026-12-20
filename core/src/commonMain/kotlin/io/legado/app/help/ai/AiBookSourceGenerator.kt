@@ -78,6 +78,7 @@ data class AiBookSourceGenerateResult(
     val sampleBookAuthor: String = "",
     val sampleChapterCount: Int = 0,
     val sampleContentPreview: String = "",
+    val tokenUsage: AiTokenUsage? = null,
 ) {
     val passedStageCount: Int
         get() = stages.count { it.status == AiStageStatus.PASSED }
@@ -347,6 +348,7 @@ class AiBookSourceGenerator(
         var sampleBookAuthor = ""
         var sampleChapterCount = 0
         var sampleContentPreview = ""
+        var totalUsage = AiTokenUsage()
 
         fun buildResult(): AiBookSourceGenerateResult {
             candidate.lastUpdateTime = systemCurrentTimeMillis()
@@ -359,6 +361,7 @@ class AiBookSourceGenerator(
                 sampleBookAuthor = sampleBookAuthor,
                 sampleChapterCount = sampleChapterCount,
                 sampleContentPreview = sampleContentPreview,
+                tokenUsage = totalUsage.takeIf { it.hasData },
             )
         }
 
@@ -454,6 +457,7 @@ class AiBookSourceGenerator(
                     emitStage(AiGenerateStage.HOME_ANALYSIS, AiStageStatus.RUNNING, detail)
                 },
             )
+            totalUsage += completion.tokenUsage
             parseHomeAnalysisResponse(
                 rawContent = completion.content,
                 defaultOrigin = resolvedOrigin,
@@ -633,6 +637,7 @@ class AiBookSourceGenerator(
                             emitStage(AiGenerateStage.SEARCH_RULE, AiStageStatus.RUNNING, detail)
                         },
                     )
+                    totalUsage += completion.tokenUsage
                     val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                     val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleSearch", SEARCH_RULE_KEYS)
                     AiBookSourcePatcher.applyPatch(lastSearchCandidate, normalizedPatch)
@@ -806,6 +811,7 @@ class AiBookSourceGenerator(
                         emitStage(AiGenerateStage.BOOK_INFO_RULE, AiStageStatus.RUNNING, detail)
                     },
                 )
+                totalUsage += completion.tokenUsage
                 val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                 val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleBookInfo", BOOK_INFO_RULE_KEYS)
                 AiBookSourcePatcher.applyPatch(lastBookInfoCandidate, normalizedPatch)
@@ -997,6 +1003,7 @@ class AiBookSourceGenerator(
                         emitStage(AiGenerateStage.TOC_RULE, AiStageStatus.RUNNING, detail)
                     },
                 )
+                totalUsage += completion.tokenUsage
                 val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                 val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleToc", TOC_RULE_KEYS)
                 AiBookSourcePatcher.applyPatch(lastTocCandidate, normalizedPatch)
@@ -1167,6 +1174,7 @@ class AiBookSourceGenerator(
                         emitStage(AiGenerateStage.CONTENT_RULE, AiStageStatus.RUNNING, detail)
                     },
                 )
+                totalUsage += completion.tokenUsage
                 val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                 val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleContent", CONTENT_RULE_KEYS)
                 AiBookSourcePatcher.applyPatch(lastContentCandidate, normalizedPatch)

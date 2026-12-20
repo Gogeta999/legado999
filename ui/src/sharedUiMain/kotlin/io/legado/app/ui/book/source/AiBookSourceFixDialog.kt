@@ -70,6 +70,10 @@ import legado.ui.generated.resources.ai_api_config_configured_summary
 import legado.ui.generated.resources.ai_api_config_unconfigured
 import legado.ui.generated.resources.ai_api_preset_custom
 import legado.ui.generated.resources.ai_bg_run_in_background
+import legado.ui.generated.resources.ai_running_current_step
+import legado.ui.generated.resources.ai_running_steps_title
+import legado.ui.generated.resources.ai_running_thinking_hint
+import legado.ui.generated.resources.ai_token_usage_label
 import legado.ui.generated.resources.ai_source_assist_title
 import legado.ui.generated.resources.ai_source_fix_apply
 import legado.ui.generated.resources.ai_source_fix_apply_and_redebug
@@ -851,35 +855,65 @@ private fun LoadingPhaseContent(
                 fontSize = 12.5.sp,
             )
         }
-        val progressMeta = if (task.streamedChars > 0) {
-            stringResource(Res.string.ai_source_fix_stream_progress, task.streamedChars, elapsedSec.toInt())
-        } else {
-            "${elapsedSec}s"
+        val progressMeta = buildString {
+            if (model.isNotBlank()) {
+                append(model)
+                append(" · ")
+            }
+            if (task.streamedChars > 0) {
+                append(stringResource(Res.string.ai_source_fix_stream_progress, task.streamedChars, elapsedSec.toInt()))
+            } else {
+                append("${elapsedSec}s")
+            }
+            val liveTokens = task.tokenUsage?.formatCompact().orEmpty()
+            if (liveTokens.isNotBlank()) {
+                append(" · ")
+                append(liveTokens)
+            }
         }
         Text(
-            text = if (model.isNotBlank()) "$model · $progressMeta" else progressMeta,
+            text = progressMeta,
             color = colors.summaryText,
             fontSize = 12.5.sp,
             fontFamily = DesignTokens.monoFamily,
         )
-        if (task.completedSteps.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(DesignTokens.shapeDefault)
-                    .background(colors.surfaceCard)
-                    .border(DesignTokens.strokeThin, colors.border, DesignTokens.shapeDefault)
-                    .padding(DesignTokens.spacingMd),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                task.completedSteps.takeLast(5).forEach { step ->
-                    Text(
-                        text = "• $step",
-                        color = colors.secondaryText,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                    )
-                }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(DesignTokens.shapeDefault)
+                .background(colors.surfaceCard)
+                .border(DesignTokens.strokeThin, colors.border, DesignTokens.shapeDefault)
+                .padding(DesignTokens.spacingMd),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.ai_running_steps_title),
+                color = colors.secondaryText,
+                fontSize = 12.sp,
+                fontWeight = DesignTokens.headingWeight,
+            )
+            task.completedSteps.takeLast(6).forEach { step ->
+                Text(
+                    text = "✓ $step",
+                    color = colors.secondaryText,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+            }
+            Text(
+                text = "▸ " + stringResource(Res.string.ai_running_current_step, headline),
+                color = colors.accent,
+                fontSize = 12.sp,
+                fontWeight = DesignTokens.headingWeight,
+                lineHeight = 17.sp,
+            )
+            if (elapsedSec >= 12L && task.streamedChars == 0) {
+                Text(
+                    text = stringResource(Res.string.ai_running_thinking_hint),
+                    color = colors.summaryText,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                )
             }
         }
     }
@@ -988,6 +1022,15 @@ private fun ReviewPhaseContent(
                         fontSize = 11.5.sp,
                     )
                 }
+            }
+            val tokenText = result.tokenUsage?.takeIf { it.hasData }?.formatDetailed().orEmpty()
+            if (tokenText.isNotBlank()) {
+                Text(
+                    text = stringResource(Res.string.ai_token_usage_label, tokenText),
+                    color = colors.secondaryText,
+                    fontSize = 11.5.sp,
+                    fontFamily = DesignTokens.monoFamily,
+                )
             }
             SelectionContainer {
                 Text(

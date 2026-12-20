@@ -105,17 +105,23 @@ class AiSourceAssistantTest {
             },
             readDoc = { "参考文档 $it" },
         )
+        val fastSteps = mutableListOf<AiAssistantProgress>()
         val fastResult = fastAssistant.complete(
             config = config,
             siteUrl = "https://source.test",
             messages = listOf(AiChatMessage("system", "sys"), AiChatMessage("user", "把 hasMoreRule 改成 true")),
             temperature = 0.2,
             mode = AiAssistantMode.FAST_EDIT,
+            initialSteps = listOf("已读取书源草稿（测试源）"),
+            onProgress = { fastSteps.add(it) },
         )
         assertFalse(fetched)
         assertEquals(1, fastPayloads.size)
         assertFalse(fastPayloads.first().contains("参考文档 ruleHelp"))
         assertTrue(fastResult.content.contains("hasMoreRule"))
+        assertTrue(fastSteps.isNotEmpty())
+        assertTrue(fastSteps.first().completedSteps.size >= 3)
+        assertTrue(fastResult.tokenUsage?.hasData == true)
     }
 
     @Test

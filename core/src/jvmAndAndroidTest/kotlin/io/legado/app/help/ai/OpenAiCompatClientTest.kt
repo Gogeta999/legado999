@@ -695,4 +695,58 @@ class OpenAiCompatClientTest {
         assertFalse(diag.detail.contains(secretKey))
         assertFalse(diag.endpoint.contains(secretKey))
     }
+
+    @Test
+    fun `SSE 解析最终 usage 块与思考 token 并支持 stream_options 降级`() = runBlocking {
+        val sentBodies = mutableListOf<String>()
+        val transport = object : AiHttpTransport {
+            override suspend fun postJson(
+                url: String,
+                headers: Map<String, String>,
+                body: String,
+                timeoutMs: Long,
+            ): AiHttpResponse = error("should stay streaming")
+
+            override suspend fun postJsonStream(
+                url: String,
+                headers: Map<String, String>,
+                body: String,
+                readTimeoutMs: Long,
+                callTimeoutMs: Long,
+                onSseLine: suspend (String) -> Unit,
+            ): AiHttpStreamResult {
+                sentBodies.add(body)
+                if (sentBodies.size == 1) {
+                    return AiHttpStreamResult(
+                        code = 400,
+                        isEventStream = false,
+                        body = """{"error":{"message":"Unknown field stream_options"}}""",
+                    )
+                }
+                onSseLine("""data: {"model":"gemini-4-helium","choices":[{"delta":{"extra_content":{"google":{"thought":"先分析分页逻辑"}}}}]}""")
+                onSseLine("""data: {"model":"gemini-4-helium","choices":[{"delta":{"content":"{\"summary\":\"ok\",\"patch\":{}}"},"finish_reason":"stop"}]}""")
+                onSseLine("""data: {"model":"gemini-4-helium","choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":350,"total_tokens":1550,"completion_tokens_details":{"reasoning_tokens":200}}}""")
+                onSseLine("data: [DONE]")
+                return AiHttpStreamResult(code = 200, isEventStream = true)
+            }
+        }
+        val client = OpenAiCompatClient(transport)
+        val res = client.chatCompletions(
+            config = AiApiConfig(baseUrl = "https://proxy.test/v1", apiKey = "sk-test-123456", model = "gemini-4-helium"),
+            messages = listOf(AiChatMessage("user", "hi")),
+            stream = true,
+        )
+
+        assertEquals(2, sentBodies.size)
+        assertTrue(sentBodies[0].contains("stream_options"))
+        assertFalse(sentBodies[1].contains("stream_options"))
+        val usage = res.tokenUsage!!
+        assertFalse(usage.estimated)
+        assertEquals(1200, usage.promptTokens)
+        assertEquals(350, usage.completionTokens)
+        assertEquals(1550, usage.totalTokens)
+        assertEquals(200, usage.reasoningTokens)
+        assertTrue(usage.formatDetailed().contains("1.5k") || usage.formatDetailed().contains("1.6k"))
+        assertTrue(usage.formatDetailed().contains("含思考 200"))
+    }
 }

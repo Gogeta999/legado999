@@ -85,6 +85,107 @@ data class AiStreamProgress(
     val totalChars: Int get() = contentChars + reasoningChars
 }
 
+/**
+ * 单次或累计 AI Token 消耗统计。
+ *
+ * 优先解析 OpenAI / Gemini / DeepSeek 接口返回的真实 `usage` 字段；
+ * 若中转接口未返回 `usage`，则按字符数给出保守估算并标记 [estimated] = true。
+ */
+data class AiTokenUsage(
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val totalTokens: Int = 0,
+    val reasoningTokens: Int = 0,
+    val estimated: Boolean = false,
+) {
+    val hasData: Boolean
+        get() = totalTokens > 0 || promptTokens > 0 || completionTokens > 0
+
+    operator fun plus(other: AiTokenUsage?): AiTokenUsage {
+        if (other == null || !other.hasData) return this
+        if (!this.hasData) return other
+        val p = promptTokens + other.promptTokens
+        val c = completionTokens + other.completionTokens
+        val t = (totalTokens + other.totalTokens).coerceAtLeast(p + c)
+        return AiTokenUsage(
+            promptTokens = p,
+            completionTokens = c,
+            totalTokens = t,
+            reasoningTokens = reasoningTokens + other.reasoningTokens,
+            estimated = estimated || other.estimated,
+        )
+    }
+
+    fun formatCompact(): String {
+        if (!hasData) return ""
+        val prefix = if (estimated) "约 " else ""
+        val total = totalTokens.coerceAtLeast(promptTokens + completionTokens)
+        return "${prefix}${formatTokenCount(total)} tokens"
+    }
+
+    fun formatDetailed(): String {
+        if (!hasData) return ""
+        val prefix = if (estimated) "约 " else ""
+        val total = totalTokens.coerceAtLeast(promptTokens + completionTokens)
+        return buildString {
+            append(prefix)
+            append("输入 ")
+            append(formatTokenCount(promptTokens))
+            append(" · 输出 ")
+            append(formatTokenCount(completionTokens))
+            if (reasoningTokens > 0) {
+                append("（含思考 ")
+                append(formatTokenCount(reasoningTokens))
+                append("）")
+            }
+            append(" · 共 ")
+            append(formatTokenCount(total))
+            append(" tokens")
+        }
+    }
+
+    companion object {
+        fun formatTokenCount(count: Int): String = when {
+            count >= 100_000 -> "${(count + 500) / 1_000}k"
+            count >= 1_000 -> {
+                val tenths = (count + 50) / 100
+                "${tenths / 10}.${tenths % 10}k"
+            }
+            else -> count.toString()
+        }
+
+        /** 按字符粗略估算 Token（中文/全角约 1 字符≈1 token，ASCII 约 3.5 字符≈1 token）。 */
+        fun estimateTokensFromText(text: String): Int {
+            if (text.isEmpty()) return 0
+            var cjk = 0
+            var other = 0
+            for (ch in text) {
+                if (ch.code > 0x7F) cjk++ else other++
+            }
+            return (cjk + (other + 3) / 4).coerceAtLeast(1)
+        }
+
+        fun estimateTokensFromCharCount(chars: Int): Int {
+            if (chars <= 0) return 0
+            return ((chars + 1) / 2).coerceAtLeast(1)
+        }
+
+        fun estimate(promptText: String, completionText: String, reasoningChars: Int = 0): AiTokenUsage {
+            val p = estimateTokensFromText(promptText)
+            val cBody = estimateTokensFromText(completionText)
+            val r = estimateTokensFromCharCount(reasoningChars)
+            val c = (cBody + r).coerceAtLeast(if (completionText.isNotEmpty() || reasoningChars > 0) 1 else 0)
+            return AiTokenUsage(
+                promptTokens = p,
+                completionTokens = c,
+                totalTokens = p + c,
+                reasoningTokens = r,
+                estimated = true,
+            )
+        }
+    }
+}
+
 /** 结构化错误分类，便于界面清晰告知用户具体错因。 */
 enum class AiErrorCategory {
     CONFIG_INVALID,
@@ -111,6 +212,7 @@ data class AiErrorDiagnostics(
     val streamedChars: Int = 0,
     val httpCode: Int? = null,
     val completedSteps: List<String> = emptyList(),
+    val tokenUsage: AiTokenUsage? = null,
     val suggestion: String = "",
 ) {
     fun withCompletedSteps(steps: List<String>): AiErrorDiagnostics {
@@ -121,6 +223,11 @@ data class AiErrorDiagnostics(
     fun withStageIfBlank(fallbackStage: String): AiErrorDiagnostics {
         if (stage.isNotBlank() || fallbackStage.isBlank()) return this
         return copy(stage = fallbackStage)
+    }
+
+    fun withTokenUsage(usage: AiTokenUsage?): AiErrorDiagnostics {
+        if (usage == null || !usage.hasData || tokenUsage?.hasData == true) return this
+        return copy(tokenUsage = usage)
     }
 }
 
@@ -135,6 +242,7 @@ data class AiChatCompletionResult(
     val model: String,
     val finishReason: String? = null,
     val latencyMs: Long = 0L,
+    val tokenUsage: AiTokenUsage? = null,
 )
 
 data class AiConnectionTestResult(
@@ -376,6 +484,7 @@ class OpenAiCompatClient(
         }
 
         val promptChars = messages.sumOf { it.content.length }
+        val promptJoined = messages.joinToString("\n") { it.content }
         val displayEndpoint = sanitizeEndpointForDisplay(endpoint, clean.apiKey)
 
         if (!stream) {
@@ -385,6 +494,7 @@ class OpenAiCompatClient(
                 displayEndpoint = displayEndpoint,
                 messages = messages,
                 promptChars = promptChars,
+                promptJoined = promptJoined,
                 temperature = temperature,
                 maxTokens = maxTokens,
                 timeoutMs = timeoutMs,
@@ -392,12 +502,43 @@ class OpenAiCompatClient(
             )
         }
 
+        return executeStreamingCompletion(
+            clean = clean,
+            endpoint = endpoint,
+            displayEndpoint = displayEndpoint,
+            messages = messages,
+            promptChars = promptChars,
+            promptJoined = promptJoined,
+            temperature = temperature,
+            maxTokens = maxTokens,
+            timeoutMs = timeoutMs,
+            stageLabel = stageLabel,
+            includeUsage = true,
+            onStreamProgress = onStreamProgress,
+        )
+    }
+
+    private suspend fun executeStreamingCompletion(
+        clean: AiApiConfig,
+        endpoint: String,
+        displayEndpoint: String,
+        messages: List<AiChatMessage>,
+        promptChars: Int,
+        promptJoined: String,
+        temperature: Double?,
+        maxTokens: Int?,
+        timeoutMs: Long,
+        stageLabel: String,
+        includeUsage: Boolean,
+        onStreamProgress: ((AiStreamProgress) -> Unit)?,
+    ): AiChatCompletionResult {
         val streamPayload = buildRequestPayload(
             model = clean.model,
             messages = messages,
             temperature = temperature,
             maxTokens = maxTokens,
             stream = true,
+            includeUsage = includeUsage,
         )
         val headers = mapOf(
             "Authorization" to "Bearer ${clean.apiKey}",
@@ -456,20 +597,37 @@ class OpenAiCompatClient(
 
         if (!streamResult.isSuccessful) {
             val detail = extractApiErrorMessage(streamResult.body)
-            if ((streamResult.code == 400 || streamResult.code == 422) &&
-                detail != null && detail.contains("stream", ignoreCase = true)
-            ) {
-                return executeNonStreamingCompletion(
-                    clean = clean,
-                    endpoint = endpoint,
-                    displayEndpoint = displayEndpoint,
-                    messages = messages,
-                    promptChars = promptChars,
-                    temperature = temperature,
-                    maxTokens = maxTokens,
-                    timeoutMs = timeoutMs,
-                    stageLabel = stageLabel,
-                )
+            if ((streamResult.code == 400 || streamResult.code == 422) && detail != null) {
+                if (includeUsage && detail.contains("stream_options", ignoreCase = true)) {
+                    return executeStreamingCompletion(
+                        clean = clean,
+                        endpoint = endpoint,
+                        displayEndpoint = displayEndpoint,
+                        messages = messages,
+                        promptChars = promptChars,
+                        promptJoined = promptJoined,
+                        temperature = temperature,
+                        maxTokens = maxTokens,
+                        timeoutMs = timeoutMs,
+                        stageLabel = stageLabel,
+                        includeUsage = false,
+                        onStreamProgress = onStreamProgress,
+                    )
+                }
+                if (detail.contains("stream", ignoreCase = true)) {
+                    return executeNonStreamingCompletion(
+                        clean = clean,
+                        endpoint = endpoint,
+                        displayEndpoint = displayEndpoint,
+                        messages = messages,
+                        promptChars = promptChars,
+                        promptJoined = promptJoined,
+                        temperature = temperature,
+                        maxTokens = maxTokens,
+                        timeoutMs = timeoutMs,
+                        stageLabel = stageLabel,
+                    )
+                }
             }
             val rawMessage = formatHttpError(streamResult.code, detail)
             val safeMessage = sanitizeErrorMessage(rawMessage, clean.apiKey)
@@ -537,11 +695,14 @@ class OpenAiCompatClient(
                     )
                 )
             }
+            val usage = accumulator.usage?.takeIf { it.hasData }
+                ?: AiTokenUsage.estimate(promptJoined, finalContent, accumulator.reasoningLength)
             return AiChatCompletionResult(
                 content = finalContent,
                 model = accumulator.actualModel,
                 finishReason = accumulator.finishReason,
                 latencyMs = latencyMs,
+                tokenUsage = usage,
             )
         }
 
@@ -553,6 +714,7 @@ class OpenAiCompatClient(
             stageLabel = stageLabel,
             endpoint = displayEndpoint,
             promptChars = promptChars,
+            promptJoined = promptJoined,
         )
     }
 
@@ -562,6 +724,7 @@ class OpenAiCompatClient(
         displayEndpoint: String,
         messages: List<AiChatMessage>,
         promptChars: Int,
+        promptJoined: String,
         temperature: Double?,
         maxTokens: Int?,
         timeoutMs: Long,
@@ -641,6 +804,7 @@ class OpenAiCompatClient(
             stageLabel = stageLabel,
             endpoint = displayEndpoint,
             promptChars = promptChars,
+            promptJoined = promptJoined,
         )
     }
 
@@ -652,6 +816,7 @@ class OpenAiCompatClient(
         stageLabel: String,
         endpoint: String,
         promptChars: Int,
+        promptJoined: String,
     ): AiChatCompletionResult {
         return try {
             parseCompletionResponse(
@@ -659,6 +824,7 @@ class OpenAiCompatClient(
                 requestedModel = requestedModel,
                 apiKey = apiKey,
                 latencyMs = latencyMs,
+                promptJoined = promptJoined,
             )
         } catch (e: AiServiceException) {
             if (e.diagnostics != null) throw e
@@ -852,6 +1018,7 @@ class OpenAiCompatClient(
         temperature: Double?,
         maxTokens: Int?,
         stream: Boolean = false,
+        includeUsage: Boolean = false,
     ): String {
         val jsonObject = buildJsonObject {
             put("model", model)
@@ -865,6 +1032,11 @@ class OpenAiCompatClient(
             })
             if (stream) {
                 put("stream", true)
+                if (includeUsage) {
+                    put("stream_options", buildJsonObject {
+                        put("include_usage", true)
+                    })
+                }
             }
             if (temperature != null && supportsTemperature(model)) {
                 put("temperature", temperature)
@@ -881,6 +1053,7 @@ class OpenAiCompatClient(
         requestedModel: String,
         apiKey: String,
         latencyMs: Long,
+        promptJoined: String = "",
     ): AiChatCompletionResult {
         if (responseBody.isBlank()) {
             throw AiServiceException("AI 接口返回了空响应")
@@ -917,12 +1090,19 @@ class OpenAiCompatClient(
         val actualModel = (root["model"] as? JsonPrimitive)?.contentOrNull
             ?.takeIf { it.isNotBlank() }
             ?: requestedModel
+        val parsedUsage = parseUsageObject(root["usage"] as? JsonObject)
+            ?: if (promptJoined.isNotEmpty() || content.isNotEmpty()) {
+                AiTokenUsage.estimate(promptJoined, content)
+            } else {
+                null
+            }
 
         return AiChatCompletionResult(
             content = content,
             model = actualModel,
             finishReason = finishReason,
             latencyMs = latencyMs,
+            tokenUsage = parsedUsage,
         )
     }
 
@@ -1038,6 +1218,8 @@ class OpenAiCompatClient(
                 private set
             var streamError: String? = null
                 private set
+            var usage: AiTokenUsage? = null
+                private set
             val contentLength: Int get() = contentBuilder.length
             val reasoningLength: Int get() = reasoningBuilder.length
 
@@ -1055,6 +1237,10 @@ class OpenAiCompatClient(
                 (root["model"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
                     actualModel = it
                 }
+                // 注意：OpenAI / Gemini / DeepSeek 常在最后一个 choices 为空的 chunk 中返回 usage，需先于 choices 解析
+                parseUsageObject(root["usage"] as? JsonObject)?.let { parsed ->
+                    usage = parsed
+                }
                 val choices = root["choices"] as? JsonArray ?: return
                 val first = choices.firstOrNull() as? JsonObject ?: return
                 (first["finish_reason"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
@@ -1064,6 +1250,8 @@ class OpenAiCompatClient(
                 extractContentText(delta?.get("content"))?.let { contentBuilder.append(it) }
                 val reasoning = extractContentText(delta?.get("reasoning_content"))
                     ?: extractContentText(delta?.get("reasoning"))
+                    ?: extractContentText(delta?.get("thought"))
+                    ?: extractContentText(((delta?.get("extra_content") as? JsonObject)?.get("google") as? JsonObject)?.get("thought"))
                 if (reasoning != null) reasoningBuilder.append(reasoning)
                 if (delta == null) {
                     (first["text"] as? JsonPrimitive)?.contentOrNull?.let { contentBuilder.append(it) }
@@ -1071,6 +1259,34 @@ class OpenAiCompatClient(
             }
 
             fun buildContent(): String = contentBuilder.toString()
+        }
+
+        internal fun parseUsageObject(usageObj: JsonObject?): AiTokenUsage? {
+            if (usageObj == null) return null
+            fun intField(obj: JsonObject?, vararg keys: String): Int {
+                if (obj == null) return 0
+                for (k in keys) {
+                    val v = (obj[k] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+                    if (v != null && v >= 0) return v
+                }
+                return 0
+            }
+            val prompt = intField(usageObj, "prompt_tokens", "input_tokens")
+            val completion = intField(usageObj, "completion_tokens", "output_tokens")
+            val total = intField(usageObj, "total_tokens").coerceAtLeast(prompt + completion)
+            val detailsObj = (usageObj["completion_tokens_details"] as? JsonObject)
+                ?: (usageObj["output_tokens_details"] as? JsonObject)
+            val reasoning = intField(detailsObj, "reasoning_tokens", "thoughts_token_count")
+                .takeIf { it > 0 }
+                ?: intField(usageObj, "reasoning_tokens", "thoughts_token_count")
+            val parsed = AiTokenUsage(
+                promptTokens = prompt,
+                completionTokens = completion,
+                totalTokens = total,
+                reasoningTokens = reasoning,
+                estimated = false,
+            )
+            return parsed.takeIf { it.hasData }
         }
 
         internal fun sanitizeEndpointForDisplay(rawUrl: String, apiKey: String): String {

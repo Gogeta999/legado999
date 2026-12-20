@@ -1299,4 +1299,11 @@
     <string name="ai_source_fix_deep_mode_desc">預設依你的說明快速定向修改；開啟後允許聯網查腳本並多輪驗證</string>
     <string name="ai_source_fix_stream_progress">已接收 %1$d 字 · %2$ds</string>
     <string name="ai_source_fix_auto_applied_banner">已通過驗證並自動套用到書源</string>
+    <string name="ai_token_usage_label">本次 Token 消耗：%1$s</string>
+    <string name="ai_running_steps_title">執行進度</string>
+    <string name="ai_running_current_step">目前：%1$s</string>
+    <string name="ai_running_thinking_hint">思考模型推理耗時較長，可點「背景執行」先繼續看書，完成後會提醒</string>
+    <string name="ai_bg_toast_done_fix">AI 修復完成：%1$s（點懸浮氣泡審閱）</string>
+    <string name="ai_bg_toast_done_gen">AI 書源生成完成：%1$s（點懸浮氣泡儲存）</string>
+    <string name="ai_bg_toast_failed">AI 任務失敗：%1$s（點懸浮氣泡看原因）</string>
 </resources>

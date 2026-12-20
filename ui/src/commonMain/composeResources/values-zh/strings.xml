@@ -2039,4 +2039,11 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="ai_source_fix_deep_mode_desc">默认按你的说明快速定向修改；开启后允许联网查脚本并多轮验证</string>
     <string name="ai_source_fix_stream_progress">已接收 %1$d 字 · %2$ds</string>
     <string name="ai_source_fix_auto_applied_banner">已通过验证并自动应用到书源</string>
+    <string name="ai_token_usage_label">本次 Token 消耗：%1$s</string>
+    <string name="ai_running_steps_title">执行进度</string>
+    <string name="ai_running_current_step">当前：%1$s</string>
+    <string name="ai_running_thinking_hint">思考模型推理耗时较长，可点「后台运行」先继续看书，完成后会提醒</string>
+    <string name="ai_bg_toast_done_fix">AI 修复完成：%1$s（点悬浮气泡审阅）</string>
+    <string name="ai_bg_toast_done_gen">AI 书源生成完成：%1$s（点悬浮气泡保存）</string>
+    <string name="ai_bg_toast_failed">AI 任务失败：%1$s（点悬浮气泡看原因）</string>
 </resources>

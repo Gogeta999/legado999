@@ -71,6 +71,7 @@ data class AiBookSourceFixResult(
     val latencyMs: Long = 0L,
     val rawResponse: String = "",
     val verification: AiVerificationStatus? = null,
+    val tokenUsage: AiTokenUsage? = null,
 ) {
     val hasChanges: Boolean get() = diffs.isNotEmpty()
 }
@@ -104,6 +105,7 @@ class AiBookSourceService(
         var current = request
         var previous: AiBookSourceFixResult? = null
         var elapsed = 0L
+        var totalUsage = AiTokenUsage()
         val seen = mutableSetOf(AiBookSourcePatcher.serializeSourceForPrompt(request.bookSource))
         val completedSteps = mutableListOf<String>()
         for (round in 1..3) {
@@ -114,22 +116,31 @@ class AiBookSourceService(
                 stagePrefix = "第 $round/3 轮 AI 修复",
                 onAssistantProgress = { prog ->
                     onAssistantProgress?.invoke(
-                        prog.copy(completedSteps = completedSteps + prog.completedSteps)
+                        prog.copy(
+                            completedSteps = completedSteps + prog.completedSteps,
+                            tokenUsage = (totalUsage + prog.tokenUsage).takeIf { it.hasData },
+                        )
                     )
                 },
             )
             val repaired = attempt.getOrElse { error ->
-                val last = previous ?: return Result.failure(enrichWithSteps(error, "第 $round/3 轮 AI 修复", completedSteps))
-                return Result.success(last.copy(warnings = last.warnings + "第 $round 轮 AI 修复失败：${error.message.orEmpty()}"))
+                val last = previous ?: return Result.failure(enrichWithSteps(error, "第 $round/3 轮 AI 修复", completedSteps, totalUsage))
+                return Result.success(last.copy(
+                    warnings = last.warnings + "第 $round 轮 AI 修复失败：${error.message.orEmpty()}",
+                    tokenUsage = totalUsage.takeIf { it.hasData },
+                ))
             }
             elapsed += repaired.latencyMs
-            completedSteps.add("第 $round 轮 AI 生成补丁（${repaired.diffs.size} 处改动，${repaired.latencyMs}ms）")
+            totalUsage += repaired.tokenUsage
+            val usageHint = repaired.tokenUsage?.formatCompact()?.takeIf { it.isNotBlank() }?.let { "，$it" }.orEmpty()
+            completedSteps.add("第 $round 轮 AI 生成补丁（${repaired.diffs.size} 处改动，${repaired.latencyMs}ms$usageHint）")
             val candidate = repaired.patchedSource
             var merged = repaired.copy(
                 originalSource = request.bookSource,
                 diffs = AiBookSourceDiff.diff(request.bookSource, candidate),
                 latencyMs = elapsed,
                 warnings = previous?.warnings.orEmpty() + repaired.warnings,
+                tokenUsage = totalUsage.takeIf { it.hasData },
             )
             if (!repaired.hasChanges || !seen.add(AiBookSourcePatcher.serializeSourceForPrompt(candidate))) {
                 return Result.success(merged.copy(
@@ -145,6 +156,7 @@ class AiBookSourceService(
                 AiAssistantProgress(
                     stageLabel = "第 $round/3 轮 · 本地调试验证中",
                     completedSteps = completedSteps.toList(),
+                    tokenUsage = totalUsage.takeIf { it.hasData },
                 )
             )
             val verification = try {
@@ -159,7 +171,9 @@ class AiBookSourceService(
                 completedSteps.add("第 $round 轮本地验证通过")
                 return Result.success(merged.copy(summary = merged.summary + "\n第 $round 轮调试链路已通过。"))
             }
-            completedSteps.add("第 $round 轮本地验证未通过")
+            val failNote = verification.logs.lastOrNull { it.isNotBlank() }?.trim()?.take(48)
+                ?.let { "（$it）" }.orEmpty()
+            completedSteps.add("第 $round 轮本地验证未通过$failNote")
             previous = merged
             if (verification.status == AiVerificationStatus.UNAVAILABLE || round == 3) {
                 return Result.success(merged.copy(warnings = merged.warnings + if (round == 3) "已完成 3 轮修复，当前调试仍未确认通过。" else "未能完成自动验证，请结合实际网站交互继续调试。"))
@@ -174,9 +188,17 @@ class AiBookSourceService(
         error("Unreachable")
     }
 
-    private fun enrichWithSteps(error: Throwable, stage: String, steps: List<String>): Throwable {
+    private fun enrichWithSteps(
+        error: Throwable,
+        stage: String,
+        steps: List<String>,
+        usage: AiTokenUsage,
+    ): Throwable {
         if (error is AiServiceException && error.diagnostics != null) {
-            val merged = error.diagnostics.withStageIfBlank(stage).withCompletedSteps(steps)
+            val merged = error.diagnostics
+                .withStageIfBlank(stage)
+                .withCompletedSteps(steps)
+                .withTokenUsage(usage.takeIf { it.hasData })
             return AiServiceException(error.message ?: merged.summary, error.httpCode, error.cause, merged)
         }
         return error
@@ -227,10 +249,35 @@ class AiBookSourceService(
         } else {
             AiAssistantMode.DEEP_REPAIR
         }
+        val prepSteps = mutableListOf<String>()
+        val sourceTitle = request.bookSource.bookSourceName.trim()
+            .ifBlank { request.bookSource.bookSourceUrl.substringAfter("://").substringBefore('/').ifBlank { "当前书源" } }
+        if (assistantMode == AiAssistantMode.FAST_EDIT) {
+            prepSteps.add("已读取书源草稿（$sourceTitle）")
+            val trimmedInstr = request.userInstruction.trim()
+            if (trimmedInstr.isNotEmpty()) {
+                val preview = trimmedInstr.replace('\n', ' ').take(36)
+                val ellipsis = if (trimmedInstr.length > 36) "…" else ""
+                prepSteps.add("已记录定向指令：$preview$ellipsis")
+            }
+        } else {
+            val logCount = request.debugLogs.size
+            val capCount = request.capturedSources.count { it.value.isNotBlank() }
+            prepSteps.add("已整理书源与调试上下文（$logCount 条日志 / $capCount 个抓包页面）")
+        }
         return try {
             val loginEvidence = if (assistantMode != AiAssistantMode.FAST_EDIT && isLoginRepairRequest(request.userInstruction)) {
-                onAssistantProgress?.invoke(AiAssistantProgress(stageLabel = "正在探测站点登录入口..."))
-                collectLoginEvidence(request.bookSource, loginPageFetcher)
+                onAssistantProgress?.invoke(
+                    AiAssistantProgress(
+                        stageLabel = "正在探测站点登录入口...",
+                        completedSteps = prepSteps.toList(),
+                    )
+                )
+                val evidence = collectLoginEvidence(request.bookSource, loginPageFetcher)
+                if (evidence.isNotBlank()) {
+                    prepSteps.add("已探测站点登录页与表单结构")
+                }
+                evidence
             } else {
                 ""
             }
@@ -243,6 +290,7 @@ class AiBookSourceService(
                 mode = assistantMode,
                 seedHtmlSources = request.capturedSources.values,
                 stagePrefix = stagePrefix,
+                initialSteps = prepSteps,
                 onProgress = onAssistantProgress,
             )
             val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
@@ -271,6 +319,7 @@ class AiBookSourceService(
                     warnings = applyOutcome.warnings,
                     latencyMs = completion.latencyMs,
                     rawResponse = completion.content,
+                    tokenUsage = completion.tokenUsage,
                 )
             )
         } catch (e: CancellationException) {
