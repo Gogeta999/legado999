@@ -30,6 +30,19 @@ object AiHtmlSlimmer {
     private val MULTI_NEWLINE_REGEX = Regex("""\n{2,}""")
     private val SPACE_AROUND_NEWLINE_REGEX = Regex("""[ \t]*\n[ \t]*""")
 
+    private val SCRIPT_SRC_REGEX = Regex(
+        """<script\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val IGNORED_SCRIPT_URL_REGEX = Regex(
+        """(?:google-analytics|googletagmanager|googlesyndication|doubleclick|hm\.baidu|cnzz\.com|clarity\.ms|adsbygoogle|jquery(?:[.-][\d.]+)?(?:[-.]min)?\.js|bootstrap(?:\.bundle)?(?:[.-][\d.]+)?(?:\.min)?\.js|amazeui(?:\.min)?\.js|zepto(?:\.min)?\.js|swiper(?:\.min)?\.js|clipboard(?:\.min)?\.js|lazyload(?:\.min)?\.js|layer(?:\.min)?\.js)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val JS_BLOCK_COMMENT_REGEX = Regex("""/\*[\s\S]*?\*/""")
+    private val JS_SIGNAL_LINE_REGEX = Regex(
+        """\$\.ajax|\$\.post|\$\.get|\bfetch\s*\(|XMLHttpRequest|axios|\.ashx\b|/api/|pageindex|pagesize|nextpage|bookmarker|history|search|chapter|loadPage|dm5|playUrl|m3u8|mp4|newImgs""",
+        RegexOption.IGNORE_CASE,
+    )
     private val LINK_TAG_REGEX = Regex("""<link\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val SCRIPT_DATA_REGEX = Regex(
         """application/(?:ld\+)?json|__NEXT_DATA__|__NUXT__|player_[a-z0-9]+|vod_play_url|playUrl|\.(?:m3u8|mp4|mp3|m4a)\b|/api/[^"'\s]+|\bfetch\s*\(""",
@@ -74,14 +87,18 @@ object AiHtmlSlimmer {
             return truncateHeadAndTail(collapseWhitespace(trimmed), effectiveMax)
         }
 
+        val externalScripts = extractExternalScriptUrls(trimmed)
         val slimmed = slimHtml(trimmed)
-        if (slimmed.length <= effectiveMax) return slimmed
+        val scriptManifest = formatExternalScriptManifest(externalScripts)
+        val combined = if (scriptManifest.isNotEmpty()) "$slimmed\n$scriptManifest" else slimmed
+        if (combined.length <= effectiveMax) return combined
 
         val forms = extractTagBlocks(slimmed, tagName = "form", maxBlocks = 4, maxTotalChars = 2_400)
         val navs = extractTagBlocks(slimmed, tagName = "nav", maxBlocks = 2, maxTotalChars = 1_400)
 
+        val bodyMax = (effectiveMax - scriptManifest.length - 8).coerceAtLeast(300)
         // 先按常规头尾截断估算可见区域，再补充被截掉的关键表单/导航块
-        val prelimBody = truncateHtmlPreservingMiddle(slimmed, effectiveMax)
+        val prelimBody = truncateHtmlPreservingMiddle(slimmed, bodyMax)
         val missingSnippets = buildList {
             for (form in forms) {
                 if (form !in prelimBody) add(form)
@@ -90,24 +107,27 @@ object AiHtmlSlimmer {
                 if (nav !in prelimBody) add(nav)
             }
         }
-        if (missingSnippets.isEmpty()) return prelimBody
-
-        val highlighted = buildString {
-            append("<!-- 关键表单与导航片段 -->\n")
-            for (snippet in missingSnippets) {
-                append(snippet)
-                append('\n')
-            }
-        }.trim()
-        val highlightedCap = (effectiveMax * 0.4).toInt()
-        val trimmedHighlight = if (highlighted.length > highlightedCap) {
-            highlighted.take(highlightedCap)
+        val baseOut = if (missingSnippets.isEmpty()) {
+            prelimBody
         } else {
-            highlighted
+            val highlighted = buildString {
+                append("<!-- 关键表单与导航片段 -->\n")
+                for (snippet in missingSnippets) {
+                    append(snippet)
+                    append('\n')
+                }
+            }.trim()
+            val highlightedCap = (bodyMax * 0.4).toInt()
+            val trimmedHighlight = if (highlighted.length > highlightedCap) {
+                highlighted.take(highlightedCap)
+            } else {
+                highlighted
+            }
+            val remainingBudget = (bodyMax - trimmedHighlight.length - 32).coerceAtLeast(240)
+            val bodyPart = truncateHtmlPreservingMiddle(slimmed, remainingBudget)
+            "$trimmedHighlight\n<!-- 首页主体片段 -->\n$bodyPart"
         }
-        val remainingBudget = effectiveMax - trimmedHighlight.length - 32
-        val bodyPart = truncateHtmlPreservingMiddle(slimmed, remainingBudget)
-        return "$trimmedHighlight\n<!-- 首页主体片段 -->\n$bodyPart"
+        return if (scriptManifest.isNotEmpty()) "$baseOut\n$scriptManifest" else baseOut
     }
 
     /**
@@ -185,16 +205,78 @@ object AiHtmlSlimmer {
             return truncateHeadAndTail(collapseWhitespace(trimmed), effectiveMax)
         }
 
+        val externalScripts = extractExternalScriptUrls(trimmed)
+        val scriptManifest = formatExternalScriptManifest(externalScripts)
         val cleaned = slimHtml(trimmed)
-        if (cleaned.length <= effectiveMax) return cleaned
+        val combined = if (scriptManifest.isNotEmpty()) "$cleaned\n$scriptManifest" else cleaned
+        if (combined.length <= effectiveMax) return combined
         // 播放器配置和前端 API 可能出现在 DOM 列表之外，给这些脚本保留独立的小段预算。
-        val scriptBudget = minOf(effectiveMax / 5, 6_000)
+        val bodyBudget = (effectiveMax - scriptManifest.length - 8).coerceAtLeast(240)
+        val scriptBudget = minOf(bodyBudget / 5, 6_000)
         val scripts = extractTagBlocks(cleaned, "script", 3, scriptBudget)
-        val selection = truncateHtmlPreservingMiddle(cleaned, effectiveMax, ruleHints)
+        val selection = truncateHtmlPreservingMiddle(cleaned, bodyBudget, ruleHints)
         val missing = scripts.filterNot(selection::contains)
-        if (missing.isEmpty()) return selection
-        val evidence = "\n<!-- 播放器及接口脚本片段 -->\n" + missing.joinToString("\n")
-        return truncateHtmlPreservingMiddle(cleaned, effectiveMax - evidence.length, ruleHints) + evidence
+        val mainOut = if (missing.isEmpty()) {
+            selection
+        } else {
+            val evidence = "\n<!-- 播放器及接口脚本片段 -->\n" + missing.joinToString("\n")
+            truncateHtmlPreservingMiddle(cleaned, (bodyBudget - evidence.length).coerceAtLeast(200), ruleHints) + evidence
+        }
+        return if (scriptManifest.isNotEmpty()) "$mainOut\n$scriptManifest" else mainOut
+    }
+
+    /**
+     * 提取页面引用的业务外部脚本 URL（过滤统计/广告与常见通用库），用于保留前端分页/AJAX 线索。
+     */
+    fun extractExternalScriptUrls(html: String, maxUrls: Int = 16): List<String> {
+        if (html.isEmpty() || maxUrls <= 0) return emptyList()
+        val urls = LinkedHashSet<String>()
+        for (match in SCRIPT_SRC_REGEX.findAll(html)) {
+            val src = (match.groupValues[1].ifEmpty { match.groupValues[2] }).trim()
+            if (src.isEmpty() || src.startsWith("data:", ignoreCase = true) || src.startsWith("javascript:", ignoreCase = true)) {
+                continue
+            }
+            if (IGNORED_SCRIPT_URL_REGEX.containsMatchIn(src)) continue
+            urls.add(src)
+            if (urls.size >= maxUrls) break
+        }
+        return urls.toList()
+    }
+
+    private fun formatExternalScriptManifest(urls: List<String>, maxChars: Int = 1_200): String {
+        if (urls.isEmpty()) return ""
+        val sb = StringBuilder("<!-- 外部脚本清单（可通过 inspect 读取其公开 JS 以排查 AJAX/分页接口） -->")
+        for (u in urls) {
+            val line = "\n<script src=\"$u\"></script>"
+            if (sb.length + line.length > maxChars) break
+            sb.append(line)
+        }
+        return sb.toString()
+    }
+
+    /**
+     * 瘦身公开外部 `.js` 文件，优先保留含 AJAX / 分页 / 接口路径的片段。
+     */
+    fun slimScriptSource(raw: String, maxChars: Int = 14_000): String {
+        val noComments = JS_BLOCK_COMMENT_REGEX.replace(raw, " ")
+        val cleaned = collapseWhitespace(noComments.trim())
+        if (cleaned.isEmpty()) return ""
+        if (cleaned.length <= maxChars) return cleaned
+        val firstSignal = JS_SIGNAL_LINE_REGEX.find(cleaned)
+        if (firstSignal == null) return truncateHeadAndTail(cleaned, maxChars, headRatio = 0.7)
+        val anchor = firstSignal.range.first
+        val headLen = (maxChars * 0.25).toInt()
+        val tailLen = (maxChars * 0.15).toInt()
+        val midLen = (maxChars - headLen - tailLen - 64).coerceAtLeast((maxChars / 3).coerceAtLeast(32))
+        val midStart = (anchor - midLen / 4).coerceIn(headLen, (cleaned.length - tailLen - midLen).coerceAtLeast(headLen))
+        val midEnd = (midStart + midLen).coerceAtMost(cleaned.length - tailLen)
+        return buildString(maxChars + 32) {
+            append(cleaned.substring(0, headLen))
+            if (midStart > headLen) append("\n/* ... 已省略 ${midStart - headLen} 字符 ... */\n")
+            append(cleaned.substring(midStart, midEnd))
+            if (cleaned.length - tailLen > midEnd) append("\n/* ... 已省略 ${cleaned.length - tailLen - midEnd} 字符 ... */\n")
+            append(cleaned.substring(cleaned.length - tailLen))
+        }
     }
 
     /**

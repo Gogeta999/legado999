@@ -12,7 +12,10 @@ import io.legado.app.constant.BookSourceType
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.ruleEditable
 import io.legado.app.help.IntentData
+import io.legado.app.help.ai.AiBackgroundTaskKind
+import io.legado.app.help.ai.AiBackgroundTaskOrigin
 import io.legado.app.help.ai.AiBookSourceFixMode
+import io.legado.app.help.ai.AiTaskManager
 import io.legado.app.help.config.HelpVersion
 import io.legado.app.help.config.LocalConfigKeys
 import io.legado.app.help.config.LocalConfigProviders
@@ -200,6 +203,28 @@ fun BookSourceEditRoute(
             }
     }
 
+    // 后台气泡展开并落库后，若当前编辑页仍指向同一书源，自动同步表单避免旧草稿覆盖
+    LaunchedEffect(screenModel) {
+        AiTaskManager.appliedEvents.collect { ev ->
+            val currentUrl = screenModel.getSource(editState).bookSourceUrl.ifBlank {
+                screenModel.bookSource?.bookSourceUrl.orEmpty()
+            }
+            val matches = currentUrl.isNotBlank() &&
+                (currentUrl == ev.originalSourceUrl || currentUrl == ev.appliedSource.bookSourceUrl)
+            if (matches) {
+                if (ev.persistedToDb) {
+                    screenModel.dispatch(BookSourceEditUiEvent.Init(ev.appliedSource.bookSourceUrl) {
+                        applySourceToEditState(screenModel.bookSource ?: ev.appliedSource, editState)
+                    })
+                } else {
+                    screenModel.dispatch(BookSourceEditUiEvent.ApplyAiFix(ev.appliedSource) { applied ->
+                        applySourceToEditState(applied, editState)
+                    })
+                }
+            }
+        }
+    }
+
     val callbacks = remember(navigator, screenModel, fieldEditors, activeField) {
         BookSourceEditCallbacks(
             onBack = requestExit,
@@ -226,10 +251,25 @@ fun BookSourceEditRoute(
                 })
             },
             onAiFix = {
-                aiFixDraft = screenModel.getSource(editState)
+                val draft = screenModel.getSource(editState)
+                val active = AiTaskManager.activeTask.value
+                if (active != null &&
+                    active.minimized &&
+                    active.kind == AiBackgroundTaskKind.FIX &&
+                    active.sourceUrl == draft.bookSourceUrl
+                ) {
+                    AiTaskManager.expandInOverlay()
+                } else {
+                    aiFixDraft = draft
+                }
             },
             onAiGenerate = {
-                aiGenerateInitialUrl = screenModel.getSource(editState).bookSourceUrl.trim()
+                val active = AiTaskManager.activeTask.value
+                if (active != null && active.minimized && active.kind == AiBackgroundTaskKind.GENERATE) {
+                    AiTaskManager.expandInOverlay()
+                } else {
+                    aiGenerateInitialUrl = screenModel.getSource(editState).bookSourceUrl.trim()
+                }
             },
             onLogin = {
                 // 对照 app 端 login: viewModel.save(getSource()) { source.showLoginDialog(this) }
@@ -392,12 +432,14 @@ fun BookSourceEditRoute(
         )
     }
 
-    // AI 规则辅助对话框（单次修复 + 人工看改动后回填表单，不直接落库）
+    // AI 规则辅助对话框（默认快速定向修改，审阅后回填表单，支持后台气泡）
     aiFixDraft?.let { draft ->
         AiBookSourceFixDialog(
             bookSource = draft,
             mode = AiBookSourceFixMode.EDIT_ASSIST,
+            origin = AiBackgroundTaskOrigin.EDIT,
             onApply = { patched ->
+                AiTaskManager.dismissTask()
                 screenModel.dispatch(BookSourceEditUiEvent.ApplyAiFix(patched) { applied ->
                     applySourceToEditState(applied, editState)
                 })
@@ -408,11 +450,13 @@ fun BookSourceEditRoute(
         )
     }
 
-    // AI 按网址自动生成书源对话框（生成后仅回填表单草稿，不提前落库）
+    // AI 按网址自动生成书源对话框（生成后仅回填表单草稿，不提前落库，支持后台气泡）
     aiGenerateInitialUrl?.let { initialUrl ->
         AiBookSourceGenerateDialog(
             initialUrl = initialUrl,
+            origin = AiBackgroundTaskOrigin.EDIT,
             onApplyToEditor = { generated ->
+                AiTaskManager.dismissTask()
                 screenModel.dispatch(BookSourceEditUiEvent.ApplyAiFix(generated) { applied ->
                     applySourceToEditState(applied, editState)
                 })

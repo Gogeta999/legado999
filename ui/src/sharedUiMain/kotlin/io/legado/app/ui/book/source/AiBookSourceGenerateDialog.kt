@@ -24,12 +24,12 @@ import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,17 +43,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.ai.AiApiConfig
+import io.legado.app.help.ai.AiBackgroundTask
+import io.legado.app.help.ai.AiBackgroundTaskKind
+import io.legado.app.help.ai.AiBackgroundTaskOrigin
+import io.legado.app.help.ai.AiBackgroundTaskStatus
 import io.legado.app.help.ai.AiBookSourceGenerateRequest
 import io.legado.app.help.ai.AiBookSourceGenerateResult
 import io.legado.app.help.ai.AiBookSourceGenerator
 import io.legado.app.help.ai.AiBookSourcePatcher
-import io.legado.app.help.ai.AiBookSourceService
 import io.legado.app.help.ai.AiConfigStore
+import io.legado.app.help.ai.AiErrorDiagnostics
 import io.legado.app.help.ai.AiGenerateStage
 import io.legado.app.help.ai.AiGenerateStageState
 import io.legado.app.help.ai.AiStageStatus
-import io.legado.app.help.ai.OpenAiCompatClient
-import io.legado.app.help.coroutine.IoDispatcher
+import io.legado.app.help.ai.AiTaskManager
 import io.legado.app.help.toast.Toasters
 import io.legado.app.ui.compose.component.AppDialogScaffold
 import io.legado.app.ui.compose.component.AppDialogSizes
@@ -65,15 +68,13 @@ import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 import io.legado.app.ui.compose.theme.LocalEInk
 import io.legado.app.ui.config.AiApiConfigDialog
 import io.legado.app.ui.root.PlatformCapabilityProviders
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import io.legado.app.utils.systemCurrentTimeMillis
+import kotlinx.coroutines.delay
 import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.ai_api_config_configured_summary
 import legado.ui.generated.resources.ai_api_config_unconfigured
 import legado.ui.generated.resources.ai_api_preset_custom
+import legado.ui.generated.resources.ai_bg_run_in_background
 import legado.ui.generated.resources.ai_source_fix_config_btn
 import legado.ui.generated.resources.ai_source_fix_not_configured_title
 import legado.ui.generated.resources.ai_source_fix_open_config
@@ -138,12 +139,14 @@ import org.jetbrains.compose.resources.stringResource
 private sealed interface AiGeneratePhase {
     data object Input : AiGeneratePhase
     data class Running(
+        val task: AiBackgroundTask,
         val targetUrl: String,
         val stages: List<AiGenerateStageState>,
     ) : AiGeneratePhase
 
     data class Error(
         val message: String,
+        val diagnostics: AiErrorDiagnostics?,
         val stages: List<AiGenerateStageState> = emptyList(),
     ) : AiGeneratePhase
 
@@ -151,19 +154,21 @@ private sealed interface AiGeneratePhase {
 }
 
 /**
- * 可复用「AI 按网址自动生成书源」对话框（供书源管理页与书源编辑页共用，Yohaku + E-Ink 兼容）。
+ * 可复用「AI 按网址自动生成书源」对话框（供书源管理页与书源编辑页共用，Yohaku + E-Ink 兼容，接入 [AiTaskManager] 支持 App 内后台气泡）。
  *
- * 交互流程（5 阶段实时自校验 + 结果审阅后确认落库或回填编辑）：
+ * 交互流程（5 阶段实时自校验 + 后台气泡 + 结果审阅后确认落库或回填编辑）：
  * 1. 未配置 AI API Key 时内联提示，并可直接打开 [AiApiConfigDialog] 填写，不丢失已输入的网址与说明。
  * 2. 输入阶段提供网站 URL（支持快捷粘贴与即时校验）、可选测试搜索词及可选补充说明。
- * 3. 运行阶段基于单调递增 `runId` 在 [IoDispatcher] 上执行 5 阶段流水线，实时渲染每个阶段状态、说明与耗时，支持随时中止。
- * 4. 结果阶段展示书源摘要、实测书籍/章节/正文样本预览、五阶段校验明细、警告横幅与可折叠的书源 JSON 源码。
- *    - 书源管理页：提供「重新生成」「保存并编辑」「保存书源」（由 [saving] 防重入）。
- *    - 书源编辑页：提供「重新生成」「应用到编辑器」（仅回填表单草稿，不提前写库）。
+ * 3. 运行阶段交由全局 [AiTaskManager] 执行 5 阶段流水线，实时渲染每个阶段状态、耗时与流式进度，支持「后台运行」收起为悬浮气泡或「中止生成」。
+ * 4. 失败时通过 [AiErrorDiagnosticsCard] 精准展示失败阶段、错因分类、耗时、已完成阶段与排查建议。
+ * 5. 结果阶段展示书源摘要、实测书籍/章节/正文样本预览、五阶段校验明细、警告横幅与可折叠的书源 JSON 源码。
  */
 @Composable
 fun AiBookSourceGenerateDialog(
     initialUrl: String = "",
+    attachedTaskId: Long? = null,
+    origin: AiBackgroundTaskOrigin = AiBackgroundTaskOrigin.MANAGE,
+    hostedInOverlay: Boolean = false,
     saving: Boolean = false,
     onSaveAndClose: ((BookSource) -> Unit)? = null,
     onSaveAndEdit: ((BookSource) -> Unit)? = null,
@@ -171,24 +176,27 @@ fun AiBookSourceGenerateDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = AppTheme.colors
-    val scope = rememberCoroutineScope()
+    val globalTask by AiTaskManager.activeTask.collectAsState()
 
     var config by remember { mutableStateOf(AiConfigStore.load()) }
     var showApiConfig by remember { mutableStateOf(false) }
-    var siteUrl by remember { mutableStateOf(initialUrl.trim()) }
-    var urlError by remember { mutableStateOf<String?>(null) }
-    var testKeyword by remember { mutableStateOf("") }
-    var userHint by remember { mutableStateOf("") }
-    var phase by remember { mutableStateOf<AiGeneratePhase>(AiGeneratePhase.Input) }
-    var activeJob by remember { mutableStateOf<Job?>(null) }
-    var requestRunId by remember { mutableLongStateOf(0L) }
+    var boundTaskId by remember(attachedTaskId) { mutableStateOf(attachedTaskId) }
+    var editingInput by remember(attachedTaskId) { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            requestRunId++
-            activeJob?.cancel()
-            activeJob = null
-        }
+    val seedReq = remember(attachedTaskId) {
+        AiTaskManager.activeTask.value
+            ?.takeIf { it.id == attachedTaskId && it.kind == AiBackgroundTaskKind.GENERATE }
+            ?.generateRequest
+    }
+    var siteUrl by remember(attachedTaskId) {
+        mutableStateOf((seedReq?.siteUrl ?: initialUrl).trim())
+    }
+    var urlError by remember { mutableStateOf<String?>(null) }
+    var testKeyword by remember(attachedTaskId) {
+        mutableStateOf(seedReq?.testKeyword.orEmpty())
+    }
+    var userHint by remember(attachedTaskId) {
+        mutableStateOf(seedReq?.userHint.orEmpty())
     }
 
     val isEditorOnlyMode = onApplyToEditor != null && onSaveAndClose == null
@@ -205,11 +213,42 @@ fun AiBookSourceGenerateDialog(
     val invalidUrlFallback = stringResource(Res.string.ai_source_gen_url_invalid)
     val clipboardEmptyToast = stringResource(Res.string.ai_source_gen_clipboard_empty)
 
+    val boundTask = globalTask?.takeIf { it.id == boundTaskId && it.kind == AiBackgroundTaskKind.GENERATE }
+
+    val boundGenResult = boundTask?.generateResult
+    val phase: AiGeneratePhase = when {
+        editingInput || boundTask == null -> AiGeneratePhase.Input
+        boundTask.status == AiBackgroundTaskStatus.RUNNING -> AiGeneratePhase.Running(
+            task = boundTask,
+            targetUrl = boundTask.generateRequest?.siteUrl ?: boundTask.sourceUrl,
+            stages = boundTask.generateStages.ifEmpty { initialStagesSnapshot() },
+        )
+        boundTask.status == AiBackgroundTaskStatus.FAILED -> AiGeneratePhase.Error(
+            message = boundTask.errorMessage?.takeIf { it.isNotBlank() } ?: fallbackError,
+            diagnostics = boundTask.errorDiagnostics,
+            stages = sanitizeStagesForError(boundTask.generateStages),
+        )
+        boundGenResult != null -> AiGeneratePhase.Result(boundGenResult)
+        else -> AiGeneratePhase.Input
+    }
+
+    val isRunning = phase is AiGeneratePhase.Running
+    val isBusy = isRunning || saving
+
     val dismissSafely: () -> Unit = {
         if (!saving) {
-            requestRunId++
-            activeJob?.cancel()
-            activeJob = null
+            if (isRunning && boundTask != null) {
+                AiTaskManager.minimize()
+            } else if (boundTaskId != null) {
+                AiTaskManager.dismissTask(boundTaskId)
+            }
+            onDismiss()
+        }
+    }
+
+    val minimizeToBubble: () -> Unit = {
+        if (!saving) {
+            AiTaskManager.minimize()
             onDismiss()
         }
     }
@@ -225,81 +264,25 @@ fun AiBookSourceGenerateDialog(
         val normalizedUrl = runCatching { AiBookSourceGenerator.normalizeSiteUrl(siteUrl) }
             .getOrElse { err ->
                 urlError = err.message?.takeIf { it.isNotBlank() } ?: invalidUrlFallback
-                phase = AiGeneratePhase.Input
+                editingInput = true
                 return@start
             }
         urlError = null
 
-        val runId = ++requestRunId
-        activeJob?.cancel()
-        val initialStages = initialStagesSnapshot()
-        phase = AiGeneratePhase.Running(
-            targetUrl = normalizedUrl,
-            stages = initialStages,
-        )
         val request = AiBookSourceGenerateRequest(
             siteUrl = normalizedUrl,
             testKeyword = testKeyword.trim(),
             userHint = userHint.trim(),
         )
-        activeJob = scope.launch {
-            val progressFlow = MutableStateFlow<List<AiGenerateStageState>?>(null)
-            val collectorJob = launch {
-                progressFlow.collect { snapshot ->
-                    if (snapshot != null && requestRunId == runId && phase is AiGeneratePhase.Running) {
-                        phase = AiGeneratePhase.Running(
-                            targetUrl = normalizedUrl,
-                            stages = snapshot,
-                        )
-                    }
-                }
-            }
-            try {
-                val result = withContext(IoDispatcher) {
-                    AiBookSourceService.default.generateBookSource(
-                        request = request,
-                        config = currentConfig,
-                        onProgress = { snapshot ->
-                            progressFlow.value = snapshot
-                        },
-                    )
-                }
-                collectorJob.cancel()
-                if (requestRunId == runId) {
-                    result.onSuccess { genResult ->
-                        phase = AiGeneratePhase.Result(genResult)
-                    }.onFailure { err ->
-                        val lastStages = sanitizeStagesForError(progressFlow.value.orEmpty())
-                        val msg = OpenAiCompatClient.sanitizeErrorMessage(
-                            err.message?.takeIf { it.isNotBlank() } ?: fallbackError,
-                            currentConfig.apiKey,
-                        )
-                        phase = AiGeneratePhase.Error(message = msg, stages = lastStages)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                collectorJob.cancel()
-                if (requestRunId == runId) {
-                    val lastStages = sanitizeStagesForError(progressFlow.value.orEmpty())
-                    val msg = OpenAiCompatClient.sanitizeErrorMessage(
-                        t.message?.takeIf { it.isNotBlank() } ?: fallbackError,
-                        currentConfig.apiKey,
-                    )
-                    phase = AiGeneratePhase.Error(message = msg, stages = lastStages)
-                }
-            } finally {
-                collectorJob.cancel()
-                if (requestRunId == runId) {
-                    activeJob = null
-                }
-            }
-        }
+        val newId = AiTaskManager.startGenerateTask(
+            request = request,
+            origin = if (isEditorOnlyMode) AiBackgroundTaskOrigin.EDIT else origin,
+            config = currentConfig,
+            overlayExpanded = hostedInOverlay,
+        )
+        boundTaskId = newId
+        editingInput = false
     }
-
-    val isRunning = phase is AiGeneratePhase.Running
-    val isBusy = isRunning || saving
 
     AppDialogScaffold(
         onDismissRequest = dismissSafely,
@@ -337,11 +320,15 @@ fun AiBookSourceGenerateDialog(
                         text = stringResource(Res.string.ai_source_gen_cancel),
                         color = colors.secondaryText,
                         onClick = {
-                            requestRunId++
-                            activeJob?.cancel()
-                            activeJob = null
-                            phase = AiGeneratePhase.Input
+                            AiTaskManager.dismissTask(boundTaskId)
+                            boundTaskId = null
+                            if (hostedInOverlay) onDismiss()
                         },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    AppTextButton(
+                        text = stringResource(Res.string.ai_bg_run_in_background),
+                        onClick = minimizeToBubble,
                     )
                 }
 
@@ -349,7 +336,7 @@ fun AiBookSourceGenerateDialog(
                     AppTextButton(
                         text = stringResource(Res.string.ai_source_gen_regenerate),
                         color = colors.secondaryText,
-                        onClick = { phase = AiGeneratePhase.Input },
+                        onClick = { editingInput = true },
                     )
                     Spacer(Modifier.weight(1f))
                     AppTextButton(
@@ -392,7 +379,7 @@ fun AiBookSourceGenerateDialog(
                                 text = stringResource(Res.string.ai_source_gen_regenerate),
                                 color = colors.secondaryText,
                                 enabled = !saving,
-                                onClick = { phase = AiGeneratePhase.Input },
+                                onClick = { editingInput = true },
                             )
                             Spacer(Modifier.weight(1f))
                             AppTextButton(
@@ -413,7 +400,7 @@ fun AiBookSourceGenerateDialog(
                                 text = stringResource(Res.string.ai_source_gen_regenerate),
                                 color = colors.secondaryText,
                                 enabled = !saving,
-                                onClick = { phase = AiGeneratePhase.Input },
+                                onClick = { editingInput = true },
                             )
                             Spacer(Modifier.weight(1f))
                             AppTextButton(
@@ -474,6 +461,7 @@ fun AiBookSourceGenerateDialog(
 
             is AiGeneratePhase.Running -> {
                 GenerateRunningPhaseContent(
+                    task = current.task,
                     targetUrl = current.targetUrl,
                     model = config.model,
                     stages = current.stages,
@@ -486,6 +474,7 @@ fun AiBookSourceGenerateDialog(
             is AiGeneratePhase.Error -> {
                 GenerateErrorPhaseContent(
                     errorMessage = current.message,
+                    diagnostics = current.diagnostics,
                     stages = current.stages,
                     onOpenConfig = { showApiConfig = true },
                     modifier = Modifier
@@ -499,7 +488,7 @@ fun AiBookSourceGenerateDialog(
                     result = current.result,
                     showInlineRegenerate = onSaveAndClose != null && onSaveAndEdit != null,
                     regenerateEnabled = !saving,
-                    onRegenerate = { phase = AiGeneratePhase.Input },
+                    onRegenerate = { editingInput = true },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false),
@@ -681,6 +670,7 @@ private fun GenerateUnconfiguredBanner(
 
 @Composable
 private fun GenerateRunningPhaseContent(
+    task: AiBackgroundTask,
     targetUrl: String,
     model: String,
     stages: List<AiGenerateStageState>,
@@ -689,6 +679,14 @@ private fun GenerateRunningPhaseContent(
     val colors = AppTheme.colors
     val eInk = LocalEInk.current
     val shape = DesignTokens.shapeDefault
+    var nowMs by remember(task.id) { mutableLongStateOf(systemCurrentTimeMillis()) }
+    LaunchedEffect(task.id) {
+        while (true) {
+            nowMs = systemCurrentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    val elapsedSec = ((nowMs - task.startedAtMs).coerceAtLeast(0L) / 1_000L)
 
     Column(
         modifier = modifier
@@ -720,10 +718,13 @@ private fun GenerateRunningPhaseContent(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = stringResource(Res.string.ai_source_gen_running_header),
+                    text = task.stageLabel.takeIf { it.isNotBlank() }
+                        ?: stringResource(Res.string.ai_source_gen_running_header),
                     color = colors.headingText,
                     fontSize = 14.sp,
                     fontWeight = DesignTokens.headingWeight,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -735,16 +736,22 @@ private fun GenerateRunningPhaseContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (model.isNotBlank()) {
-                Text(
-                    text = model,
-                    color = colors.summaryText,
-                    fontSize = 11.5.sp,
-                    fontFamily = DesignTokens.monoFamily,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            val metaLine = buildString {
+                if (model.isNotBlank()) {
+                    append(model)
+                    append(" · ")
+                }
+                append(elapsedSec)
+                append("s")
             }
+            Text(
+                text = metaLine,
+                color = colors.summaryText,
+                fontSize = 11.5.sp,
+                fontFamily = DesignTokens.monoFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         // 5 阶段实时垂直进度清单
@@ -758,46 +765,22 @@ private fun GenerateRunningPhaseContent(
 @Composable
 private fun GenerateErrorPhaseContent(
     errorMessage: String,
+    diagnostics: AiErrorDiagnostics?,
     stages: List<AiGenerateStageState>,
     onOpenConfig: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = AppTheme.colors
-    val eInk = LocalEInk.current
-    val shape = DesignTokens.shapeDefault
-    val bgColor = if (eInk) Color.Transparent else colors.error.copy(alpha = 0.10f)
-    val borderColor = if (eInk) colors.error else colors.error.copy(alpha = 0.35f)
-
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
             .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingMd),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(bgColor)
-                .border(DesignTokens.strokeThin, borderColor, shape)
-                .padding(DesignTokens.spacingMd),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingDefault),
-        ) {
-            Text(
-                text = stringResource(Res.string.ai_source_gen_failed),
-                color = colors.error,
-                fontSize = 14.sp,
-                fontWeight = DesignTokens.headingWeight,
-            )
-            SelectionContainer {
-                Text(
-                    text = errorMessage,
-                    color = colors.primaryText,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                )
-            }
-        }
+        AiErrorDiagnosticsCard(
+            title = stringResource(Res.string.ai_source_gen_failed),
+            errorMessage = errorMessage,
+            diagnostics = diagnostics,
+        )
 
         AppOutlinedButton(
             text = stringResource(Res.string.ai_source_fix_open_config),

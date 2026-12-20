@@ -13,6 +13,9 @@ import io.legado.app.constant.EventBus
 import io.legado.app.data.AppDbProviders
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
+import io.legado.app.help.ai.AiBackgroundTaskKind
+import io.legado.app.help.ai.AiBackgroundTaskOrigin
+import io.legado.app.help.ai.AiTaskManager
 import io.legado.app.help.config.HelpVersion
 import io.legado.app.help.config.LocalConfigKeys
 import io.legado.app.help.config.LocalConfigProviders
@@ -198,6 +201,7 @@ fun BookSourceManageRoute(
                     SourceHelp.evict(toSave.bookSourceUrl)
                     toSave
                 }
+                AiTaskManager.dismissTask()
                 showAiGenerate = false
                 Toasters.get().toast(
                     strAiGenSavedTemplate.replace(
@@ -373,7 +377,14 @@ fun BookSourceManageRoute(
             onDelSelection = { showDelSelection = true },
             onCancelCheckSource = { PlatformCapabilityProviders.get().cancelCheckSource() },
             onAddBookSource = { PlatformCapabilityProviders.get().addBookSource() },
-            onAiGenerateBookSource = { showAiGenerate = true },
+            onAiGenerateBookSource = {
+                val active = AiTaskManager.activeTask.value
+                if (active != null && active.minimized && active.kind == AiBackgroundTaskKind.GENERATE) {
+                    AiTaskManager.expandInOverlay()
+                } else {
+                    showAiGenerate = true
+                }
+            },
             onImportLocal = {
                 // 对照 ReplaceRuleRoute onImportLocal: 文件选择器 + ImportBookSourceViewModelShared
                 val services = PlatformServiceProviders.get()
@@ -527,6 +538,7 @@ fun BookSourceManageRoute(
     // AI 按网址自动生成书源
     if (showAiGenerate) {
         AiBookSourceGenerateDialog(
+            origin = AiBackgroundTaskOrigin.MANAGE,
             saving = savingAiGenerated,
             onSaveAndClose = { generated ->
                 saveAiGeneratedSource(generated, openEdit = false)

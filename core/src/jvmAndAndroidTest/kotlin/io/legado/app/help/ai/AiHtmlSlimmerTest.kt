@@ -141,4 +141,41 @@ class AiHtmlSlimmerTest {
         assertTrue(slim.contains("正常日志行 1"))
         assertTrue(slim.contains("ruleSearch.bookList 未匹配到节点"))
     }
+
+    @Test
+    fun `提取页面业务外链脚本清单并过滤通用库和埋点`() {
+        val html = """
+            <html>
+              <head>
+                <script src="https://cdn.example.com/js/jquery-3.6.0.min.js"></script>
+                <script src="https://www.googletagmanager.com/gtag/js?id=G-123"></script>
+                <script src="https://css122us.cdndm5.com/v202501/manhuaren/js/loadNewBookmarker.js"></script>
+                <script src="/static/js/app-pager.js?v=2"></script>
+              </head>
+              <body><ul class="book-list"><li>测试漫画</li></ul></body>
+            </html>
+        """.trimIndent()
+
+        val scripts = AiHtmlSlimmer.extractExternalScriptUrls(html)
+        assertEquals(
+            listOf(
+                "https://css122us.cdndm5.com/v202501/manhuaren/js/loadNewBookmarker.js",
+                "/static/js/app-pager.js?v=2",
+            ),
+            scripts,
+        )
+
+        val slimmed = AiHtmlSlimmer.slimCapturedSource(html, maxChars = 4_000)
+        assertTrue(slimmed.contains("loadNewBookmarker.js"))
+        assertTrue(slimmed.contains("/static/js/app-pager.js?v=2"))
+        assertFalse(slimmed.contains("jquery-3.6.0"))
+        assertFalse(slimmed.contains("googletagmanager"))
+
+        val rawJs = "/* license banner */\nfunction loadMore(page) { return fetch('/dm5.ashx?action=getmorebookmarkers&page=' + page); }\n" +
+            "var pad = '${"x".repeat(500)}';"
+        val slimJs = AiHtmlSlimmer.slimScriptSource(rawJs, maxChars = 160)
+        assertFalse(slimJs.contains("license banner"))
+        assertTrue(slimJs.contains("getmorebookmarkers"))
+        assertTrue(slimJs.length <= 220)
+    }
 }

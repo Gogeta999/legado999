@@ -160,6 +160,7 @@ class AiBookSourceServiceTest {
                 bookSource = BookSource(bookSourceUrl = origin, bookSourceName = "测试源", loginUrl = "$origin/login"),
                 mode = AiBookSourceFixMode.EDIT_ASSIST,
                 userInstruction = "修复登录 404，生成自定义登录表单",
+                deepInspectAndVerify = true,
             )
         ).getOrThrow()
 
@@ -171,6 +172,45 @@ class AiBookSourceServiceTest {
         assertFalse(payload.contains("private-csrf-value"))
         assertTrue(result.patchedSource.loginUi.orEmpty().contains("password"))
         assertEquals("function login() {}", result.patchedSource.loginUrl)
+    }
+
+    @Test
+    fun `EDIT_ASSIST 默认快速模式不自动联网探测也不越权改书源类型`() = runBlocking {
+        var fetched = false
+        var payload = ""
+        val client = OpenAiCompatClient { _, _, body, _ ->
+            payload = body
+            AiHttpResponse(
+                code = 200,
+                body = """{"choices":[{"message":{"content":"{\"summary\":\"按要求更新搜索 URL\",\"patch\":{\"searchUrl\":\"/search?q={{key}}\"}}"}}]}""",
+            )
+        }
+        val service = AiBookSourceService(
+            client = client,
+            configLoader = { testConfig },
+            loginPageFetcher = {
+                fetched = true
+                AiFetchedPage(it, "<html/>")
+            },
+        )
+        val source = BookSource(
+            bookSourceUrl = "https://video.example.com",
+            bookSourceName = "测试源",
+            bookSourceType = BookSourceType.default,
+        )
+        val result = service.fixBookSource(
+            AiBookSourceFixRequest(
+                bookSource = source,
+                mode = AiBookSourceFixMode.EDIT_ASSIST,
+                userInstruction = "只把 searchUrl 改成 /search?q={{key}}，顺便看看登录",
+            )
+        ).getOrThrow()
+
+        assertFalse(fetched)
+        assertTrue(payload.contains("严格按照用户指示做最小、精准修改"))
+        assertEquals("/search?q={{key}}", result.patchedSource.searchUrl)
+        assertEquals(BookSourceType.default, result.patchedSource.bookSourceType)
+        assertEquals(1, result.diffs.size)
     }
 
     @Test

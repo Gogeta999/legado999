@@ -266,6 +266,31 @@ class BookSourceDebugScreenModel(
         }
     }
 
+    /**
+     * 后台气泡展开并完成落库后，同步刷新当前调试会话中的书源，必要时立即重跑调试。
+     */
+    fun syncExternalAiAppliedSource(saved: BookSource, redebug: Boolean) {
+        synchronized(stateLock) {
+            bookSource = saved
+        }
+        val newTextMy = saved.searchRule.checkKeyWord?.takeIf { it.isNotBlank() } ?: defaultTextMy
+        _uiState.update { state ->
+            state.copy(
+                canAiFix = saved.ruleEditable,
+                textMy = newTextMy,
+            )
+        }
+        if (redebug) {
+            val targetKey = synchronized(stateLock) { debugKey }
+                ?.takeIf { it.isNotBlank() }
+                ?: _uiState.value.query.takeIf { it.isNotBlank() }
+                ?: newTextMy.ifBlank { defaultTextMy }
+            setQuery(targetKey, submit = true)
+        } else {
+            initHelpView()
+        }
+    }
+
     private fun initHelpView() {
         bookSource?.searchRule?.checkKeyWord?.let {
             if (it.isNotBlank()) {

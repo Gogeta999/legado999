@@ -374,6 +374,8 @@ class AiBookSourceGenerator(
         } catch (e: Throwable) {
             currentCoroutineContext().ensureActive()
             val errMsg = "无法访问目标网站首页：${sanitize(e.message)}"
+            val isTimeout = (e.message ?: "").contains("timeout", ignoreCase = true) ||
+                (e.message ?: "").contains("timed out", ignoreCase = true)
             emitStage(
                 AiGenerateStage.HOME_ANALYSIS,
                 AiStageStatus.FAILED,
@@ -381,7 +383,22 @@ class AiBookSourceGenerator(
                 latencyMs = stage1Mark.elapsedNow().inWholeMilliseconds,
             )
             skipRemainingStages(AiGenerateStage.SEARCH_RULE, "首页抓取失败，后续阶段已跳过")
-            return Result.failure(AiServiceException(errMsg, cause = e))
+            return Result.failure(
+                AiServiceException(
+                    message = errMsg,
+                    cause = e,
+                    diagnostics = AiErrorDiagnostics(
+                        category = if (isTimeout) AiErrorCategory.SITE_FETCH_TIMEOUT else AiErrorCategory.CONNECT_FAILED,
+                        stage = "阶段 1/5 · 抓取目标网站首页",
+                        summary = errMsg,
+                        detail = sanitize("${e::class.simpleName}: ${e.message.orEmpty()}"),
+                        model = effectiveConfig.model,
+                        endpoint = normalizedSiteUrl,
+                        elapsedMs = stage1Mark.elapsedNow().inWholeMilliseconds,
+                        suggestion = "请确认目标网址在当前网络/代理下可直接访问，或检查是否需要开启代理。",
+                    ),
+                )
+            )
         }
 
         if (homePage.body.isBlank()) {
@@ -429,6 +446,13 @@ class AiBookSourceGenerator(
                     ),
                 ),
                 temperature = GENERATE_TEMPERATURE,
+                mode = AiAssistantMode.FULL_GENERATE,
+                seedHtmlSources = listOf(homePage.body),
+                stagePrefix = "阶段 1/5 首页分析",
+                onProgress = { prog ->
+                    val detail = if (prog.streamedChars > 0) "${prog.stageLabel}（已接收 ${prog.streamedChars} 字）" else prog.stageLabel
+                    emitStage(AiGenerateStage.HOME_ANALYSIS, AiStageStatus.RUNNING, detail)
+                },
             )
             parseHomeAnalysisResponse(
                 rawContent = completion.content,
@@ -601,6 +625,13 @@ class AiBookSourceGenerator(
                             ),
                         ),
                         temperature = GENERATE_TEMPERATURE,
+                        mode = AiAssistantMode.FULL_GENERATE,
+                        seedHtmlSources = listOfNotNull(homePage.body, lastSearchPage?.body),
+                        stagePrefix = "阶段 2/5 搜索规则",
+                        onProgress = { prog ->
+                            val detail = if (prog.streamedChars > 0) "${prog.stageLabel}（已接收 ${prog.streamedChars} 字）" else prog.stageLabel
+                            emitStage(AiGenerateStage.SEARCH_RULE, AiStageStatus.RUNNING, detail)
+                        },
                     )
                     val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                     val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleSearch", SEARCH_RULE_KEYS)
@@ -767,6 +798,13 @@ class AiBookSourceGenerator(
                         ),
                     ),
                     temperature = GENERATE_TEMPERATURE,
+                    mode = AiAssistantMode.FULL_GENERATE,
+                    seedHtmlSources = listOf(homePage.body, detailPage.body),
+                    stagePrefix = "阶段 3/5 详情规则",
+                    onProgress = { prog ->
+                        val detail = if (prog.streamedChars > 0) "${prog.stageLabel}（已接收 ${prog.streamedChars} 字）" else prog.stageLabel
+                        emitStage(AiGenerateStage.BOOK_INFO_RULE, AiStageStatus.RUNNING, detail)
+                    },
                 )
                 val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                 val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleBookInfo", BOOK_INFO_RULE_KEYS)
@@ -951,6 +989,13 @@ class AiBookSourceGenerator(
                         ),
                     ),
                     temperature = GENERATE_TEMPERATURE,
+                    mode = AiAssistantMode.FULL_GENERATE,
+                    seedHtmlSources = listOf(homePage.body, tocPage.body),
+                    stagePrefix = "阶段 4/5 目录规则",
+                    onProgress = { prog ->
+                        val detail = if (prog.streamedChars > 0) "${prog.stageLabel}（已接收 ${prog.streamedChars} 字）" else prog.stageLabel
+                        emitStage(AiGenerateStage.TOC_RULE, AiStageStatus.RUNNING, detail)
+                    },
                 )
                 val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                 val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleToc", TOC_RULE_KEYS)
@@ -1114,6 +1159,13 @@ class AiBookSourceGenerator(
                         ),
                     ),
                     temperature = GENERATE_TEMPERATURE,
+                    mode = AiAssistantMode.FULL_GENERATE,
+                    seedHtmlSources = listOf(homePage.body, contentPage.body),
+                    stagePrefix = "阶段 5/5 正文规则",
+                    onProgress = { prog ->
+                        val detail = if (prog.streamedChars > 0) "${prog.stageLabel}（已接收 ${prog.streamedChars} 字）" else prog.stageLabel
+                        emitStage(AiGenerateStage.CONTENT_RULE, AiStageStatus.RUNNING, detail)
+                    },
                 )
                 val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                 val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleContent", CONTENT_RULE_KEYS)

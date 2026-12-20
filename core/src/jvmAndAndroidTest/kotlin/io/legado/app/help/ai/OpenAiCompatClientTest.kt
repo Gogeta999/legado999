@@ -568,4 +568,131 @@ class OpenAiCompatClientTest {
         }
         assertTrue(cancelled)
     }
+
+    @Test
+    fun `chatCompletions 支持 SSE 流式增量拼接与实时进度回调`() = runBlocking {
+        val progressEvents = mutableListOf<AiStreamProgress>()
+        var capturedBody = ""
+        val sseTransport = object : AiHttpTransport {
+            override suspend fun postJson(
+                url: String,
+                headers: Map<String, String>,
+                body: String,
+                timeoutMs: Long,
+            ): AiHttpResponse = error("should use postJsonStream")
+
+            override suspend fun postJsonStream(
+                url: String,
+                headers: Map<String, String>,
+                body: String,
+                readTimeoutMs: Long,
+                callTimeoutMs: Long,
+                onSseLine: suspend (String) -> Unit,
+            ): AiHttpStreamResult {
+                capturedBody = body
+                onSseLine("""data: {"model":"gemini-3.8-flash","choices":[{"delta":{"reasoning_content":"分析中"}}]}""")
+                onSseLine("""data: {"model":"gemini-3.8-flash","choices":[{"delta":{"content":"{\"summary\":\"ok\","}}]}""")
+                onSseLine("""data: {"model":"gemini-3.8-flash","choices":[{"delta":{"content":"\"patch\":{}}"},"finish_reason":"stop"}]}""")
+                onSseLine("data: [DONE]")
+                return AiHttpStreamResult(code = 200, isEventStream = true)
+            }
+        }
+        val client = OpenAiCompatClient(sseTransport)
+        val res = client.chatCompletions(
+            config = AiApiConfig(
+                baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+                apiKey = "AIzaSySseTestKey1234567890",
+                model = "gemini-3.8-flash",
+            ),
+            messages = listOf(AiChatMessage("user", "hi")),
+            stream = true,
+            stageLabel = "阶段 1 · 测试",
+            onStreamProgress = { progressEvents.add(it) },
+        )
+
+        val reqJson = parseToJsonElementLenient(capturedBody).jsonObject
+        assertEquals("true", reqJson["stream"]?.jsonPrimitive?.content)
+        assertEquals("""{"summary":"ok","patch":{}}""", res.content)
+        assertEquals("gemini-3.8-flash", res.model)
+        assertEquals("stop", res.finishReason)
+        assertTrue(progressEvents.isNotEmpty())
+        assertTrue(progressEvents.last().totalChars > 0)
+        assertTrue(progressEvents.last().reasoningChars > 0)
+    }
+
+    @Test
+    fun `服务端拒绝 stream 参数时自动降级为非流式请求`() = runBlocking {
+        val bodies = mutableListOf<String>()
+        val fallbackTransport = object : AiHttpTransport {
+            override suspend fun postJson(
+                url: String,
+                headers: Map<String, String>,
+                body: String,
+                timeoutMs: Long,
+            ): AiHttpResponse {
+                bodies.add(body)
+                return AiHttpResponse(
+                    code = 200,
+                    body = """{"model":"custom-model","choices":[{"message":{"content":"fallback-ok"},"finish_reason":"stop"}]}""",
+                )
+            }
+
+            override suspend fun postJsonStream(
+                url: String,
+                headers: Map<String, String>,
+                body: String,
+                readTimeoutMs: Long,
+                callTimeoutMs: Long,
+                onSseLine: suspend (String) -> Unit,
+            ): AiHttpStreamResult {
+                bodies.add(body)
+                return AiHttpStreamResult(
+                    code = 400,
+                    isEventStream = false,
+                    body = """{"error":{"message":"Parameter stream is not supported by this endpoint"}}""",
+                )
+            }
+        }
+        val client = OpenAiCompatClient(fallbackTransport)
+        val res = client.chatCompletions(
+            config = AiApiConfig(baseUrl = "https://proxy.test/v1", apiKey = "sk-test-123456", model = "custom-model"),
+            messages = listOf(AiChatMessage("user", "hi")),
+            stream = true,
+        )
+
+        assertEquals(2, bodies.size)
+        assertEquals("fallback-ok", res.content)
+        assertEquals("true", parseToJsonElementLenient(bodies[0]).jsonObject["stream"]?.jsonPrimitive?.content)
+        assertNull(parseToJsonElementLenient(bodies[1]).jsonObject["stream"])
+    }
+
+    @Test
+    fun `超时与网络异常返回结构化 AiErrorDiagnostics 且脱敏密钥`() = runBlocking {
+        val secretKey = "AIzaSyDiagSecretKey987654321"
+        val timeoutClient = OpenAiCompatClient { _, _, _, _ ->
+            throw RuntimeException("SocketTimeoutException: timeout while calling $secretKey")
+        }
+        val thrown = runCatching {
+            timeoutClient.chatCompletions(
+                config = AiApiConfig(
+                    baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai?key=$secretKey",
+                    apiKey = secretKey,
+                    model = "gemini-4-helium",
+                ),
+                messages = listOf(AiChatMessage("user", "fix my source")),
+                stageLabel = "第 1/3 轮 AI 修复",
+            )
+        }.exceptionOrNull()
+
+        assertTrue(thrown is AiServiceException)
+        val diag = (thrown as AiServiceException).diagnostics!!
+        assertEquals(AiErrorCategory.MODEL_TIMEOUT, diag.category)
+        assertEquals("第 1/3 轮 AI 修复", diag.stage)
+        assertEquals("gemini-4-helium", diag.model)
+        assertTrue(diag.promptChars > 0)
+        assertTrue(diag.suggestion.isNotBlank())
+        assertFalse(diag.summary.contains(secretKey))
+        assertFalse(diag.detail.contains(secretKey))
+        assertFalse(diag.endpoint.contains(secretKey))
+    }
 }

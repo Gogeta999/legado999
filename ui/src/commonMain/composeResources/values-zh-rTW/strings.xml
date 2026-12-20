@@ -1276,4 +1276,27 @@
     <string name="ai_source_gen_applied_edit_toast">已將生成的書源填入編輯表單，請檢查後點擊儲存</string>
     <string name="ai_source_gen_save_failed">儲存書源失敗：%1$s</string>
     <string name="ai_source_gen_failed">AI 生成書源失敗</string>
+    <string name="ai_bg_run_in_background">背景執行</string>
+    <string name="ai_bg_bubble_running_fix">AI 修復中</string>
+    <string name="ai_bg_bubble_running_gen">AI 生成 %1$d/%2$d</string>
+    <string name="ai_bg_bubble_completed">處理完成 · 點此審閱</string>
+    <string name="ai_bg_bubble_failed">執行失敗 · 點此看原因</string>
+    <string name="ai_diag_category_config">設定錯誤</string>
+    <string name="ai_diag_category_dns">網域解析失敗</string>
+    <string name="ai_diag_category_connect">連線失敗</string>
+    <string name="ai_diag_category_tls">TLS/憑證錯誤</string>
+    <string name="ai_diag_category_model_timeout">模型回應逾時</string>
+    <string name="ai_diag_category_site_timeout">網站抓取逾時</string>
+    <string name="ai_diag_category_http">介面 HTTP 錯誤</string>
+    <string name="ai_diag_category_parse">結果解析失敗</string>
+    <string name="ai_diag_category_unknown">執行異常</string>
+    <string name="ai_diag_stage">失敗階段：%1$s</string>
+    <string name="ai_diag_suggestion">排查建議</string>
+    <string name="ai_diag_completed_steps">已完成步驟</string>
+    <string name="ai_diag_detail_expand">展開技術詳情</string>
+    <string name="ai_diag_detail_collapse">收起技術詳情</string>
+    <string name="ai_source_fix_deep_mode_label">聯網探測並自動驗證</string>
+    <string name="ai_source_fix_deep_mode_desc">預設依你的說明快速定向修改；開啟後允許聯網查腳本並多輪驗證</string>
+    <string name="ai_source_fix_stream_progress">已接收 %1$d 字 · %2$ds</string>
+    <string name="ai_source_fix_auto_applied_banner">已通過驗證並自動套用到書源</string>
 </resources>

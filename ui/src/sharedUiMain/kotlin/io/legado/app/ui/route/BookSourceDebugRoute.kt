@@ -9,7 +9,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.legado.app.data.entities.BookSource
+import io.legado.app.help.ai.AiBackgroundTaskKind
+import io.legado.app.help.ai.AiBackgroundTaskOrigin
 import io.legado.app.help.ai.AiBookSourceFixMode
+import io.legado.app.help.ai.AiTaskManager
 import io.legado.app.help.toast.Toasters
 import io.legado.app.ui.book.search.SearchTagItem
 import io.legado.app.ui.book.source.AiBookSourceFixDialog
@@ -116,6 +119,17 @@ fun BookSourceDebugRoute(
     var applyingAiFix by remember { mutableStateOf(false) }
     var appliedAiSource by remember { mutableStateOf<BookSource?>(null) }
     val scope = rememberCoroutineScope()
+
+    // 监听全局后台气泡应用 AI 修复事件：若本调试页仍存活且指向同一书源，立即刷新会话并在需要时重测
+    LaunchedEffect(screenModel) {
+        AiTaskManager.appliedEvents.collect { ev ->
+            val curUrl = screenModel.bookSource?.bookSourceUrl.orEmpty()
+            if (curUrl.isNotBlank() && (curUrl == ev.originalSourceUrl || curUrl == ev.appliedSource.bookSourceUrl)) {
+                appliedAiSource = ev.appliedSource
+                screenModel.syncExternalAiAppliedSource(ev.appliedSource, redebug = ev.redebug)
+            }
+        }
+    }
 
     val popWithLatestSource: () -> Unit = {
         val updated = appliedAiSource
@@ -242,7 +256,17 @@ fun BookSourceDebugRoute(
             }
 
             override fun onOpenAiFix() {
-                aiFixSnapshot = screenModel.captureAiFixSnapshot()
+                val active = AiTaskManager.activeTask.value
+                val curUrl = screenModel.bookSource?.bookSourceUrl.orEmpty()
+                if (active != null &&
+                    active.minimized &&
+                    active.kind == AiBackgroundTaskKind.FIX &&
+                    active.sourceUrl == curUrl
+                ) {
+                    AiTaskManager.expandInOverlay()
+                } else {
+                    aiFixSnapshot = screenModel.captureAiFixSnapshot()
+                }
             }
         }
     }
@@ -294,6 +318,7 @@ fun BookSourceDebugRoute(
             mode = AiBookSourceFixMode.DEBUG_FIX,
             debugLogs = snapshot.logs,
             capturedSources = snapshot.capturedSources,
+            origin = AiBackgroundTaskOrigin.DEBUG,
             verifyCandidate = screenModel::verifyAiCandidate,
             applying = applyingAiFix,
             onApply = { patched ->
@@ -306,6 +331,7 @@ fun BookSourceDebugRoute(
                 ) { result ->
                     applyingAiFix = false
                     result.onSuccess { saved ->
+                        AiTaskManager.dismissTask()
                         appliedAiSource = saved
                         aiFixSnapshot = null
                         Toasters.get().toast(strAiAppliedDebug)
@@ -326,6 +352,7 @@ fun BookSourceDebugRoute(
                 ) { result ->
                     applyingAiFix = false
                     result.onSuccess { saved ->
+                        AiTaskManager.dismissTask()
                         appliedAiSource = saved
                         aiFixSnapshot = null
                         Toasters.get().toast(strAiAppliedRedebug)

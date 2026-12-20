@@ -2016,4 +2016,27 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="ai_source_gen_applied_edit_toast">已将生成的书源填入编辑表单，请检查后点击保存</string>
     <string name="ai_source_gen_save_failed">保存书源失败：%1$s</string>
     <string name="ai_source_gen_failed">AI 生成书源失败</string>
+    <string name="ai_bg_run_in_background">后台运行</string>
+    <string name="ai_bg_bubble_running_fix">AI 修复中</string>
+    <string name="ai_bg_bubble_running_gen">AI 生成 %1$d/%2$d</string>
+    <string name="ai_bg_bubble_completed">处理完成 · 点此审阅</string>
+    <string name="ai_bg_bubble_failed">执行失败 · 点此看原因</string>
+    <string name="ai_diag_category_config">配置错误</string>
+    <string name="ai_diag_category_dns">域名解析失败</string>
+    <string name="ai_diag_category_connect">连接失败</string>
+    <string name="ai_diag_category_tls">TLS/证书错误</string>
+    <string name="ai_diag_category_model_timeout">模型响应超时</string>
+    <string name="ai_diag_category_site_timeout">站点抓取超时</string>
+    <string name="ai_diag_category_http">接口 HTTP 错误</string>
+    <string name="ai_diag_category_parse">结果解析失败</string>
+    <string name="ai_diag_category_unknown">执行异常</string>
+    <string name="ai_diag_stage">失败阶段：%1$s</string>
+    <string name="ai_diag_suggestion">排查建议</string>
+    <string name="ai_diag_completed_steps">已完成步骤</string>
+    <string name="ai_diag_detail_expand">展开技术详情</string>
+    <string name="ai_diag_detail_collapse">收起技术详情</string>
+    <string name="ai_source_fix_deep_mode_label">联网探测并自动验证</string>
+    <string name="ai_source_fix_deep_mode_desc">默认按你的说明快速定向修改；开启后允许联网查脚本并多轮验证</string>
+    <string name="ai_source_fix_stream_progress">已接收 %1$d 字 · %2$ds</string>
+    <string name="ai_source_fix_auto_applied_banner">已通过验证并自动应用到书源</string>
 </resources>

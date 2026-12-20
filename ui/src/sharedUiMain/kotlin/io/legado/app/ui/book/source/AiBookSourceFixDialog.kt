@@ -21,12 +21,12 @@ import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Icon
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,18 +37,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.ai.AiApiConfig
+import io.legado.app.help.ai.AiBackgroundTask
+import io.legado.app.help.ai.AiBackgroundTaskKind
+import io.legado.app.help.ai.AiBackgroundTaskOrigin
+import io.legado.app.help.ai.AiBackgroundTaskStatus
 import io.legado.app.help.ai.AiBookSourceFieldDiff
 import io.legado.app.help.ai.AiBookSourceFixMode
 import io.legado.app.help.ai.AiBookSourceFixRequest
 import io.legado.app.help.ai.AiBookSourceFixResult
-import io.legado.app.help.ai.AiBookSourceService
 import io.legado.app.help.ai.AiCapturedSourceKeys
 import io.legado.app.help.ai.AiConfigStore
 import io.legado.app.help.ai.AiDiffChangeType
+import io.legado.app.help.ai.AiErrorDiagnostics
 import io.legado.app.help.ai.AiSourceVerification
+import io.legado.app.help.ai.AiTaskManager
 import io.legado.app.help.ai.AiVerificationStatus
-import io.legado.app.help.coroutine.IoDispatcher
-import io.legado.app.help.coroutine.mainDispatcher
 import io.legado.app.ui.compose.component.AppDialogScaffold
 import io.legado.app.ui.compose.component.AppDialogSizes
 import io.legado.app.ui.compose.component.AppOutlinedButton
@@ -60,17 +63,17 @@ import io.legado.app.ui.compose.theme.AppTheme
 import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 import io.legado.app.ui.compose.theme.LocalEInk
 import io.legado.app.ui.config.AiApiConfigDialog
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import io.legado.app.utils.systemCurrentTimeMillis
+import kotlinx.coroutines.delay
 import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.ai_api_config_configured_summary
 import legado.ui.generated.resources.ai_api_config_unconfigured
 import legado.ui.generated.resources.ai_api_preset_custom
+import legado.ui.generated.resources.ai_bg_run_in_background
 import legado.ui.generated.resources.ai_source_assist_title
 import legado.ui.generated.resources.ai_source_fix_apply
 import legado.ui.generated.resources.ai_source_fix_apply_and_redebug
+import legado.ui.generated.resources.ai_source_fix_auto_applied_banner
 import legado.ui.generated.resources.ai_source_fix_auto_apply
 import legado.ui.generated.resources.ai_source_fix_round
 import legado.ui.generated.resources.ai_source_fix_verifying
@@ -90,6 +93,8 @@ import legado.ui.generated.resources.ai_source_fix_context_logs
 import legado.ui.generated.resources.ai_source_fix_context_no_logs
 import legado.ui.generated.resources.ai_source_fix_context_source_unnamed
 import legado.ui.generated.resources.ai_source_fix_context_title
+import legado.ui.generated.resources.ai_source_fix_deep_mode_desc
+import legado.ui.generated.resources.ai_source_fix_deep_mode_label
 import legado.ui.generated.resources.ai_source_fix_diff_added
 import legado.ui.generated.resources.ai_source_fix_diff_after
 import legado.ui.generated.resources.ai_source_fix_diff_before
@@ -116,6 +121,7 @@ import legado.ui.generated.resources.ai_source_fix_src_review
 import legado.ui.generated.resources.ai_source_fix_src_search
 import legado.ui.generated.resources.ai_source_fix_src_toc
 import legado.ui.generated.resources.ai_source_fix_start
+import legado.ui.generated.resources.ai_source_fix_stream_progress
 import legado.ui.generated.resources.ai_source_fix_summary_title
 import legado.ui.generated.resources.ai_source_fix_title
 import legado.ui.generated.resources.ai_source_fix_warnings_title
@@ -126,19 +132,25 @@ import org.jetbrains.compose.resources.stringResource
 
 private sealed interface AiFixPhase {
     data object Input : AiFixPhase
-    data object Loading : AiFixPhase
-    data class Error(val message: String) : AiFixPhase
-    data class Review(val result: AiBookSourceFixResult) : AiFixPhase
+    data class Loading(val task: AiBackgroundTask) : AiFixPhase
+    data class Error(
+        val message: String,
+        val diagnostics: AiErrorDiagnostics?,
+    ) : AiFixPhase
+    data class Review(
+        val result: AiBookSourceFixResult,
+        val autoApplied: Boolean = false,
+    ) : AiFixPhase
 }
 
 /**
- * 可复用书源 AI 修复与改动审阅对话框（供调试页与编辑页共用）。
+ * 可复用书源 AI 修复与改动审阅对话框（供调试页与编辑页共用，接入全局 [AiTaskManager] 支持 App 内后台气泡运行）。
  *
- * 交互流程（调试模式可自动应用并复测，编辑模式审阅后回填）：
+ * 交互流程：
  * 1. 未配置 AI API Key 时内联提示，并可直接打开 [AiApiConfigDialog] 填写，不丢失当前调试/编辑会话。
- * 2. 输入阶段展示本次发送给 AI 的上下文摘要（书源名/URL；调试模式下附带日志行数与已抓包阶段）、
- *    快捷问题标签与可选补充说明，点击「开始 AI 修复」发起单次请求（支持取消）。
- * 3. 调试模式默认在草稿上执行多轮修复与验证，通过后自动保存并重新调试。关闭开关、验证未通过或地址变更时，展示逐字段差异供用户确认。
+ * 2. 编辑页默认使用快速定向修改模式，不主动联网抓页或多轮验证；可按需开启「联网探测并自动验证」切到深度模式。
+ * 3. 运行中可点「后台运行」收起为跨页面悬浮气泡，任务继续在 [AiTaskManager] 中流式执行；完成或报错后随时点开审阅。
+ * 4. 失败时通过 [AiErrorDiagnosticsCard] 清晰展示失败阶段、错因分类、耗时、输入规模、已完成步骤与建议。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -147,6 +159,13 @@ fun AiBookSourceFixDialog(
     mode: AiBookSourceFixMode,
     debugLogs: List<String> = emptyList(),
     capturedSources: Map<String, String> = emptyMap(),
+    attachedTaskId: Long? = null,
+    origin: AiBackgroundTaskOrigin = if (mode == AiBookSourceFixMode.DEBUG_FIX) {
+        AiBackgroundTaskOrigin.DEBUG
+    } else {
+        AiBackgroundTaskOrigin.EDIT
+    },
+    hostedInOverlay: Boolean = false,
     applying: Boolean = false,
     onApply: (BookSource) -> Unit,
     onApplyAndRedebug: ((BookSource) -> Unit)? = null,
@@ -154,25 +173,39 @@ fun AiBookSourceFixDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = AppTheme.colors
-    val scope = rememberCoroutineScope()
+    val globalTask by AiTaskManager.activeTask.collectAsState()
 
     var config by remember { mutableStateOf(AiConfigStore.load()) }
     var showApiConfig by remember { mutableStateOf(false) }
-    var instruction by remember { mutableStateOf("") }
-    var autoApply by remember { mutableStateOf(mode == AiBookSourceFixMode.DEBUG_FIX && onApplyAndRedebug != null) }
-    var phase by remember { mutableStateOf<AiFixPhase>(AiFixPhase.Input) }
-    var activeJob by remember { mutableStateOf<Job?>(null) }
-    var requestRunId by remember { mutableLongStateOf(0L) }
-    var repairRound by remember { mutableStateOf(0) }
-    var verifying by remember { mutableStateOf(false) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            requestRunId++
-            activeJob?.cancel()
-            activeJob = null
-        }
+    var boundTaskId by remember(attachedTaskId) { mutableStateOf(attachedTaskId) }
+    var editingInput by remember(attachedTaskId) { mutableStateOf(false) }
+    var instruction by remember(attachedTaskId) {
+        mutableStateOf(
+            AiTaskManager.activeTask.value
+                ?.takeIf { it.id == attachedTaskId }
+                ?.fixRequest
+                ?.userInstruction
+                .orEmpty()
+        )
     }
+    var deepInspectAndVerify by remember(mode, attachedTaskId) {
+        mutableStateOf(
+            AiTaskManager.activeTask.value
+                ?.takeIf { it.id == attachedTaskId }
+                ?.fixRequest
+                ?.deepInspectAndVerify
+                ?: (mode == AiBookSourceFixMode.DEBUG_FIX)
+        )
+    }
+    var autoApply by remember(mode, attachedTaskId) {
+        mutableStateOf(
+            AiTaskManager.activeTask.value
+                ?.takeIf { it.id == attachedTaskId }
+                ?.autoApplyOnPass
+                ?: (mode == AiBookSourceFixMode.DEBUG_FIX && onApplyAndRedebug != null)
+        )
+    }
+    var autoAppliedTaskId by remember { mutableStateOf<Long?>(null) }
 
     val title = stringResource(
         if (mode == AiBookSourceFixMode.DEBUG_FIX) {
@@ -191,12 +224,58 @@ fun AiBookSourceFixDialog(
     }
 
     val fallbackError = stringResource(Res.string.ai_source_fix_failed)
+    val boundTask = globalTask?.takeIf { it.id == boundTaskId && it.kind == AiBackgroundTaskKind.FIX }
+
+    val boundFixResult = boundTask?.fixResult
+    val phase: AiFixPhase = when {
+        editingInput || boundTask == null -> AiFixPhase.Input
+        boundTask.status == AiBackgroundTaskStatus.RUNNING -> AiFixPhase.Loading(boundTask)
+        boundTask.status == AiBackgroundTaskStatus.FAILED -> AiFixPhase.Error(
+            message = boundTask.errorMessage?.takeIf { it.isNotBlank() } ?: fallbackError,
+            diagnostics = boundTask.errorDiagnostics,
+        )
+        boundFixResult != null -> AiFixPhase.Review(
+            result = boundFixResult,
+            autoApplied = boundTask.autoApplied,
+        )
+        else -> AiFixPhase.Input
+    }
+
+    // 调试弹窗保持前台开启且开启了自动应用时，验证通过后自动保存并复测；
+    // 若用户已收起至后台气泡再点开，则始终交由用户审阅 Diff 后手动应用，避免静默改动书源。
+    LaunchedEffect(boundTask?.id, boundTask?.status, hostedInOverlay) {
+        val current = boundTask ?: return@LaunchedEffect
+        if (hostedInOverlay || !current.autoApplyOnPass || current.status != AiBackgroundTaskStatus.COMPLETED) {
+            return@LaunchedEffect
+        }
+        if (autoAppliedTaskId == current.id) return@LaunchedEffect
+        val fixResult = current.fixResult ?: return@LaunchedEffect
+        if (fixResult.hasChanges &&
+            (verifyCandidate == null || fixResult.verification == AiVerificationStatus.PASSED) &&
+            fixResult.patchedSource.bookSourceUrl == bookSource.bookSourceUrl
+        ) {
+            autoAppliedTaskId = current.id
+            onApplyAndRedebug?.invoke(fixResult.patchedSource)
+        }
+    }
+
+    val isLoading = phase is AiFixPhase.Loading
+    val isBusy = isLoading || applying
 
     val dismissSafely: () -> Unit = {
         if (!applying) {
-            requestRunId++
-            activeJob?.cancel()
-            activeJob = null
+            if (isLoading && boundTask != null) {
+                AiTaskManager.minimize()
+            } else if (boundTaskId != null) {
+                AiTaskManager.dismissTask(boundTaskId)
+            }
+            onDismiss()
+        }
+    }
+
+    val minimizeToBubble: () -> Unit = {
+        if (!applying) {
+            AiTaskManager.minimize()
             onDismiss()
         }
     }
@@ -207,63 +286,28 @@ fun AiBookSourceFixDialog(
         if (!currentConfig.isConfigured) {
             showApiConfig = true
         } else {
-            val runId = ++requestRunId
-            activeJob?.cancel()
-            phase = AiFixPhase.Loading
-            repairRound = 0
-            verifying = false
-            val applyAfterRepair = autoApply
+            val effectiveDeep = if (mode == AiBookSourceFixMode.DEBUG_FIX) true else deepInspectAndVerify
+            val applyAfterRepair = autoApply && mode == AiBookSourceFixMode.DEBUG_FIX && onApplyAndRedebug != null
             val request = AiBookSourceFixRequest(
                 bookSource = bookSource,
                 mode = mode,
                 userInstruction = instruction.trim(),
                 debugLogs = debugLogs,
                 capturedSources = capturedSources,
+                deepInspectAndVerify = effectiveDeep,
             )
-            activeJob = scope.launch {
-                try {
-                    val result = withContext(IoDispatcher) {
-                        if (applyAfterRepair && verifyCandidate != null) {
-                            AiBookSourceService.default.repairAndVerify(request, currentConfig, verifyCandidate) { round, isVerifying ->
-                                withContext(mainDispatcher) {
-                                    if (requestRunId == runId) {
-                                        repairRound = round
-                                        verifying = isVerifying
-                                    }
-                                }
-                            }
-                        } else {
-                            AiBookSourceService.default.fixBookSource(request, currentConfig)
-                        }
-                    }
-                    if (requestRunId == runId) {
-                        result.onSuccess { fixResult ->
-                            phase = AiFixPhase.Review(fixResult)
-                            // 草稿调试通过后自动保存；变更书源主键时仍展示 Diff。
-                            if (applyAfterRepair && fixResult.hasChanges &&
-                                (verifyCandidate == null || fixResult.verification == AiVerificationStatus.PASSED) &&
-                                fixResult.patchedSource.bookSourceUrl == bookSource.bookSourceUrl
-                            ) {
-                                onApplyAndRedebug?.invoke(fixResult.patchedSource)
-                            }
-                        }.onFailure { err ->
-                            val msg = err.message?.takeIf { it.isNotBlank() } ?: fallbackError
-                            phase = AiFixPhase.Error(msg)
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } finally {
-                    if (requestRunId == runId) {
-                        activeJob = null
-                    }
-                }
-            }
+            val newId = AiTaskManager.startFixTask(
+                request = request,
+                origin = origin,
+                config = currentConfig,
+                autoApplyOnPass = applyAfterRepair,
+                overlayExpanded = hostedInOverlay,
+                verifyCandidate = if (effectiveDeep) verifyCandidate else null,
+            )
+            boundTaskId = newId
+            editingInput = false
         }
     }
-
-    val isLoading = phase is AiFixPhase.Loading
-    val isBusy = isLoading || applying
 
     AppDialogScaffold(
         onDismissRequest = dismissSafely,
@@ -296,16 +340,20 @@ fun AiBookSourceFixDialog(
                     )
                 }
 
-                AiFixPhase.Loading -> {
+                is AiFixPhase.Loading -> {
                     AppTextButton(
                         text = stringResource(Res.string.ai_source_fix_cancel_request),
                         color = colors.secondaryText,
                         onClick = {
-                            requestRunId++
-                            activeJob?.cancel()
-                            activeJob = null
-                            phase = AiFixPhase.Input
+                            AiTaskManager.dismissTask(boundTaskId)
+                            boundTaskId = null
+                            if (hostedInOverlay) onDismiss()
                         },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    AppTextButton(
+                        text = stringResource(Res.string.ai_bg_run_in_background),
+                        onClick = minimizeToBubble,
                     )
                 }
 
@@ -313,7 +361,7 @@ fun AiBookSourceFixDialog(
                     AppTextButton(
                         text = stringResource(Res.string.ai_source_fix_reask),
                         color = colors.secondaryText,
-                        onClick = { phase = AiFixPhase.Input },
+                        onClick = { editingInput = true },
                     )
                     Spacer(Modifier.weight(1f))
                     AppTextButton(
@@ -339,7 +387,7 @@ fun AiBookSourceFixDialog(
                         AppTextButton(
                             text = stringResource(Res.string.ai_source_fix_reask),
                             enabled = !applying,
-                            onClick = { phase = AiFixPhase.Input },
+                            onClick = { editingInput = true },
                         )
                     } else if (mode == AiBookSourceFixMode.DEBUG_FIX && onApplyAndRedebug != null) {
                         AppTextButton(
@@ -364,7 +412,7 @@ fun AiBookSourceFixDialog(
                             text = stringResource(Res.string.ai_source_fix_reask),
                             color = colors.secondaryText,
                             enabled = !applying,
-                            onClick = { phase = AiFixPhase.Input },
+                            onClick = { editingInput = true },
                         )
                         Spacer(Modifier.weight(1f))
                         AppTextButton(
@@ -393,6 +441,8 @@ fun AiBookSourceFixDialog(
                     capturedSources = capturedSources,
                     instruction = instruction,
                     onInstructionChange = { instruction = it },
+                    deepInspectAndVerify = deepInspectAndVerify.takeIf { mode == AiBookSourceFixMode.EDIT_ASSIST },
+                    onDeepInspectChange = { deepInspectAndVerify = it },
                     autoApply = autoApply.takeIf { mode == AiBookSourceFixMode.DEBUG_FIX && onApplyAndRedebug != null },
                     onAutoApplyChange = { autoApply = it },
                     onOpenConfig = { showApiConfig = true },
@@ -402,12 +452,11 @@ fun AiBookSourceFixDialog(
                 )
             }
 
-            AiFixPhase.Loading -> {
+            is AiFixPhase.Loading -> {
                 LoadingPhaseContent(
                     mode = mode,
                     model = config.model,
-                    repairRound = repairRound,
-                    verifying = verifying,
+                    task = current.task,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -415,6 +464,7 @@ fun AiBookSourceFixDialog(
             is AiFixPhase.Error -> {
                 ErrorPhaseContent(
                     errorMessage = current.message,
+                    diagnostics = current.diagnostics,
                     onOpenConfig = { showApiConfig = true },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -425,11 +475,12 @@ fun AiBookSourceFixDialog(
             is AiFixPhase.Review -> {
                 ReviewPhaseContent(
                     result = current.result,
+                    autoApplied = current.autoApplied,
                     showInlineReask = mode == AiBookSourceFixMode.DEBUG_FIX &&
                         onApplyAndRedebug != null &&
                         current.result.hasChanges,
                     reaskEnabled = !applying,
-                    onReask = { phase = AiFixPhase.Input },
+                    onReask = { editingInput = true },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false),
@@ -456,6 +507,8 @@ private fun InputPhaseContent(
     capturedSources: Map<String, String>,
     instruction: String,
     onInstructionChange: (String) -> Unit,
+    deepInspectAndVerify: Boolean?,
+    onDeepInspectChange: (Boolean) -> Unit,
     autoApply: Boolean?,
     onAutoApplyChange: (Boolean) -> Unit,
     onOpenConfig: () -> Unit,
@@ -489,6 +542,33 @@ private fun InputPhaseContent(
             debugLogs = debugLogs,
             capturedSources = capturedSources,
         )
+
+        if (deepInspectAndVerify != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingDefault),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.ai_source_fix_deep_mode_label),
+                        color = colors.primaryText,
+                        fontSize = 14.sp,
+                        fontWeight = DesignTokens.headingWeight,
+                    )
+                    Text(
+                        text = stringResource(Res.string.ai_source_fix_deep_mode_desc),
+                        color = colors.summaryText,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+                AppSwitch(checked = deepInspectAndVerify, onCheckedChange = onDeepInspectChange)
+            }
+        }
 
         if (autoApply != null) {
             Row(
@@ -723,14 +803,32 @@ private fun ContextBadge(
 private fun LoadingPhaseContent(
     mode: AiBookSourceFixMode,
     model: String,
-    repairRound: Int,
-    verifying: Boolean,
+    task: AiBackgroundTask,
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors
+    var nowMs by remember(task.id) { mutableLongStateOf(systemCurrentTimeMillis()) }
+    LaunchedEffect(task.id) {
+        while (true) {
+            nowMs = systemCurrentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    val elapsedSec = ((nowMs - task.startedAtMs).coerceAtLeast(0L) / 1_000L)
+    val headline = task.stageLabel.takeIf { it.isNotBlank() } ?: stringResource(
+        if (task.verifying) {
+            Res.string.ai_source_fix_verifying
+        } else if (mode == AiBookSourceFixMode.DEBUG_FIX) {
+            Res.string.ai_source_fix_running
+        } else {
+            Res.string.ai_source_fix_running_edit
+        }
+    )
+
     Column(
         modifier = modifier
             .heightIn(min = 180.dp)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingXl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd, Alignment.CenterVertically),
@@ -741,33 +839,48 @@ private fun LoadingPhaseContent(
             modifier = Modifier.size(32.dp),
         )
         Text(
-            text = stringResource(
-                if (verifying) {
-                    Res.string.ai_source_fix_verifying
-                } else if (mode == AiBookSourceFixMode.DEBUG_FIX) {
-                    Res.string.ai_source_fix_running
-                } else {
-                    Res.string.ai_source_fix_running_edit
-                }
-            ),
+            text = headline,
             color = colors.primaryText,
             fontSize = 14.5.sp,
             fontWeight = DesignTokens.headingWeight,
         )
-        if (repairRound > 0) {
+        if (task.repairRound > 0) {
             Text(
-                text = stringResource(Res.string.ai_source_fix_round, repairRound),
+                text = stringResource(Res.string.ai_source_fix_round, task.repairRound),
                 color = colors.summaryText,
                 fontSize = 12.5.sp,
             )
         }
-        if (model.isNotBlank()) {
-            Text(
-                text = model,
-                color = colors.summaryText,
-                fontSize = 12.5.sp,
-                fontFamily = DesignTokens.monoFamily,
-            )
+        val progressMeta = if (task.streamedChars > 0) {
+            stringResource(Res.string.ai_source_fix_stream_progress, task.streamedChars, elapsedSec.toInt())
+        } else {
+            "${elapsedSec}s"
+        }
+        Text(
+            text = if (model.isNotBlank()) "$model · $progressMeta" else progressMeta,
+            color = colors.summaryText,
+            fontSize = 12.5.sp,
+            fontFamily = DesignTokens.monoFamily,
+        )
+        if (task.completedSteps.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(DesignTokens.shapeDefault)
+                    .background(colors.surfaceCard)
+                    .border(DesignTokens.strokeThin, colors.border, DesignTokens.shapeDefault)
+                    .padding(DesignTokens.spacingMd),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                task.completedSteps.takeLast(5).forEach { step ->
+                    Text(
+                        text = "• $step",
+                        color = colors.secondaryText,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
         }
     }
 }
@@ -775,45 +888,21 @@ private fun LoadingPhaseContent(
 @Composable
 private fun ErrorPhaseContent(
     errorMessage: String,
+    diagnostics: AiErrorDiagnostics?,
     onOpenConfig: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = AppTheme.colors
-    val eInk = LocalEInk.current
-    val shape = DesignTokens.shapeDefault
-    val bgColor = if (eInk) Color.Transparent else colors.error.copy(alpha = 0.10f)
-    val borderColor = if (eInk) colors.error else colors.error.copy(alpha = 0.35f)
-
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
             .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingMd),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(bgColor)
-                .border(DesignTokens.strokeThin, borderColor, shape)
-                .padding(DesignTokens.spacingMd),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingDefault),
-        ) {
-            Text(
-                text = stringResource(Res.string.ai_source_fix_failed),
-                color = colors.error,
-                fontSize = 14.sp,
-                fontWeight = DesignTokens.headingWeight,
-            )
-            SelectionContainer {
-                Text(
-                    text = errorMessage,
-                    color = colors.primaryText,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                )
-            }
-        }
+        AiErrorDiagnosticsCard(
+            title = stringResource(Res.string.ai_source_fix_failed),
+            errorMessage = errorMessage,
+            diagnostics = diagnostics,
+        )
         AppOutlinedButton(
             text = stringResource(Res.string.ai_source_fix_open_config),
             onClick = onOpenConfig,
@@ -824,6 +913,7 @@ private fun ErrorPhaseContent(
 @Composable
 private fun ReviewPhaseContent(
     result: AiBookSourceFixResult,
+    autoApplied: Boolean,
     showInlineReask: Boolean,
     reaskEnabled: Boolean,
     onReask: () -> Unit,
@@ -838,6 +928,27 @@ private fun ReviewPhaseContent(
             .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingMd),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
     ) {
+        if (autoApplied) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(DesignTokens.shapeDefault)
+                    .background(if (eInk) Color.Transparent else colors.success.copy(alpha = 0.10f))
+                    .border(
+                        DesignTokens.strokeThin,
+                        if (eInk) colors.success else colors.success.copy(alpha = 0.35f),
+                        DesignTokens.shapeDefault,
+                    )
+                    .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingDefault),
+            ) {
+                Text(
+                    text = stringResource(Res.string.ai_source_fix_auto_applied_banner),
+                    color = colors.success,
+                    fontSize = 12.5.sp,
+                    fontWeight = DesignTokens.headingWeight,
+                )
+            }
+        }
         // AI 诊断说明卡片
         Column(
             modifier = Modifier

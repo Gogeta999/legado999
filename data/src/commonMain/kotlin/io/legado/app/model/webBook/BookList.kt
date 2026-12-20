@@ -21,6 +21,7 @@ import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.RuleRegexes
 import io.legado.app.utils.StringUtils.wordCountFormat
 import io.legado.app.utils.decodeListWithFallbackOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -158,8 +159,12 @@ object BookList {
         } else {
             analyzeRule.setContent(body)
             SourceDebugLoggers.log(bookSource.bookSourceUrl, "┌判断是否有下一页")
-            val raw = runCatching { analyzeRule.evalJS(hasMoreRuleStr, body) }.getOrNull()
-            SourceDebugLoggers.log(bookSource.bookSourceUrl, "└${raw ?: ""}")
+            val (raw, errorMsg) = evalHasMoreRule(analyzeRule, hasMoreRuleStr, body)
+            if (errorMsg != null) {
+                SourceDebugLoggers.log(bookSource.bookSourceUrl, "└hasMoreRule执行出错:$errorMsg")
+            } else {
+                SourceDebugLoggers.log(bookSource.bookSourceUrl, "└${raw ?: ""}")
+            }
             WebBookRuleUtils.parseBoolean(raw)
         }
         // 下一页地址规则 (对照原版订阅源列表的下一页规则): 从当前页响应里取链接,
@@ -188,6 +193,65 @@ object BookList {
                 }
         }
         return BookListPage(bookList, hasNextPage, nextPageUrl)
+    }
+
+    /**
+     * 兼容多种 `hasMoreRule` 写法：
+     * - 裸 JS（历史写法，直接走 `evalJS`）
+     * - `@js:` 前缀或 `<js>...</js>` 块（剥离外壳后走 `evalJS`）
+     * - 常规规则（JSONPath / CSS / XPath / Legado 默认规则，走 `getString`）
+     *
+     * 协程取消原样上抛；执行报错返回可读错误文本供调试日志打印，不再静默吞错。
+     */
+    internal fun evalHasMoreRule(
+        analyzeRule: AnalyzeRuleCore,
+        rule: String,
+        body: String,
+    ): Pair<Any?, String?> {
+        val trimmed = rule.trim()
+        if (trimmed.isEmpty()) return null to null
+        return try {
+            val raw: Any? = when {
+                trimmed.startsWith("@js:", ignoreCase = true) -> {
+                    analyzeRule.evalJS(trimmed.substring(4), body)
+                }
+
+                trimmed.startsWith("<js>", ignoreCase = true) &&
+                    trimmed.endsWith("</js>", ignoreCase = true) &&
+                    trimmed.indexOf("</js>", ignoreCase = true) == trimmed.length - 5 -> {
+                    analyzeRule.evalJS(trimmed.substring(4, trimmed.length - 5), body)
+                }
+
+                looksLikeStandardRule(trimmed) -> {
+                    analyzeRule.getString(trimmed)
+                }
+
+                else -> {
+                    analyzeRule.evalJS(trimmed, body)
+                }
+            }
+            raw to null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            null to (e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName ?: "执行异常")
+        }
+    }
+
+    private fun looksLikeStandardRule(rule: String): Boolean {
+        val lower = rule.lowercase()
+        return lower.startsWith("$.") ||
+            lower.startsWith("$[") ||
+            lower.startsWith("@json:") ||
+            lower.startsWith("@css:") ||
+            lower.startsWith("@xpath:") ||
+            lower.startsWith("//") ||
+            lower.startsWith("class.") ||
+            lower.startsWith("id.") ||
+            lower.startsWith("tag.") ||
+            lower.startsWith("text.") ||
+            lower.startsWith("children") ||
+            lower.startsWith("##")
     }
 
     @Throws(Exception::class)

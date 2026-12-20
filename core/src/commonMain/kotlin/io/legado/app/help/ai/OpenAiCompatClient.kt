@@ -8,6 +8,8 @@ import io.legado.app.help.http.text
 import io.legado.app.utils.KS_JSON
 import io.legado.app.utils.parseToJsonElementLenient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -38,6 +40,25 @@ fun interface AiHttpTransport {
     ): AiHttpResponse {
         throw UnsupportedOperationException("getJson is not implemented by this AiHttpTransport")
     }
+
+    /**
+     * 可选流式 POST（SSE / 普通 JSON 兼容）。未覆盖该方法的桩实现默认回退到 [postJson]。
+     */
+    suspend fun postJsonStream(
+        url: String,
+        headers: Map<String, String>,
+        body: String,
+        readTimeoutMs: Long,
+        callTimeoutMs: Long,
+        onSseLine: suspend (String) -> Unit,
+    ): AiHttpStreamResult {
+        val resp = postJson(url, headers, body, readTimeoutMs)
+        return AiHttpStreamResult(
+            code = resp.code,
+            isEventStream = false,
+            body = resp.body,
+        )
+    }
 }
 
 data class AiHttpResponse(
@@ -45,6 +66,62 @@ data class AiHttpResponse(
     val body: String,
 ) {
     val isSuccessful: Boolean get() = code in 200..299
+}
+
+data class AiHttpStreamResult(
+    val code: Int,
+    val isEventStream: Boolean,
+    val body: String = "",
+) {
+    val isSuccessful: Boolean get() = code in 200..299
+}
+
+/** 流式输出实时进度快照。 */
+data class AiStreamProgress(
+    val contentChars: Int,
+    val reasoningChars: Int = 0,
+    val elapsedMs: Long = 0L,
+) {
+    val totalChars: Int get() = contentChars + reasoningChars
+}
+
+/** 结构化错误分类，便于界面清晰告知用户具体错因。 */
+enum class AiErrorCategory {
+    CONFIG_INVALID,
+    DNS_FAILED,
+    CONNECT_FAILED,
+    TLS_FAILED,
+    MODEL_TIMEOUT,
+    SITE_FETCH_TIMEOUT,
+    HTTP_ERROR,
+    PARSE_ERROR,
+    UNKNOWN,
+}
+
+/** 结构化排障诊断信息，绝不包含明文 API Key。 */
+data class AiErrorDiagnostics(
+    val category: AiErrorCategory,
+    val stage: String,
+    val summary: String,
+    val detail: String = "",
+    val model: String = "",
+    val endpoint: String = "",
+    val promptChars: Int = 0,
+    val elapsedMs: Long = 0L,
+    val streamedChars: Int = 0,
+    val httpCode: Int? = null,
+    val completedSteps: List<String> = emptyList(),
+    val suggestion: String = "",
+) {
+    fun withCompletedSteps(steps: List<String>): AiErrorDiagnostics {
+        if (steps.isEmpty() || completedSteps.isNotEmpty()) return this
+        return copy(completedSteps = steps)
+    }
+
+    fun withStageIfBlank(fallbackStage: String): AiErrorDiagnostics {
+        if (stage.isNotBlank() || fallbackStage.isBlank()) return this
+        return copy(stage = fallbackStage)
+    }
 }
 
 @Serializable
@@ -82,18 +159,20 @@ class AiServiceException(
     message: String,
     val httpCode: Int? = null,
     cause: Throwable? = null,
+    val diagnostics: AiErrorDiagnostics? = null,
 ) : Exception(message, cause)
 
 /**
  * 默认跨平台 HTTP 传输：委托 [OkHttpClientProviders] 并按请求放宽 read/call 超时。
  */
 object KmpAiHttpTransport : AiHttpTransport {
-    private fun buildClient(timeoutMs: Long): KmpHttpClient {
-        val effectiveTimeout = timeoutMs.coerceAtLeast(5_000L)
+    private fun buildClient(readTimeoutMs: Long, callTimeoutMs: Long = readTimeoutMs): KmpHttpClient {
+        val effectiveRead = readTimeoutMs.coerceAtLeast(5_000L)
+        val effectiveCall = callTimeoutMs.coerceAtLeast(effectiveRead)
         return OkHttpClientProviders.get().okHttpClient
             .newBuilder()
-            .readTimeout(effectiveTimeout.milliseconds)
-            .callTimeout(effectiveTimeout.milliseconds)
+            .readTimeout(effectiveRead.milliseconds)
+            .callTimeout(effectiveCall.milliseconds)
             .build()
     }
 
@@ -117,6 +196,105 @@ object KmpAiHttpTransport : AiHttpTransport {
         return try {
             val responseText = response.body.text("UTF-8")
             AiHttpResponse(code = response.code, body = responseText)
+        } finally {
+            response.close()
+        }
+    }
+
+    override suspend fun postJsonStream(
+        url: String,
+        headers: Map<String, String>,
+        body: String,
+        readTimeoutMs: Long,
+        callTimeoutMs: Long,
+        onSseLine: suspend (String) -> Unit,
+    ): AiHttpStreamResult {
+        val client = buildClient(readTimeoutMs = readTimeoutMs, callTimeoutMs = callTimeoutMs)
+        val response = client.newCallResponse(retry = 0) {
+            url(url)
+            headers.forEach { (name, value) ->
+                if (!name.equals("Content-Type", ignoreCase = true)) {
+                    header(name, value)
+                }
+            }
+            postJson(body)
+        }
+        return try {
+            val code = response.code
+            val contentType = response.headers("Content-Type").joinToString(";").lowercase()
+            if (code !in 200..299) {
+                return AiHttpStreamResult(
+                    code = code,
+                    isEventStream = false,
+                    body = response.body.text("UTF-8"),
+                )
+            }
+            val looksSseHeader = "text/event-stream" in contentType
+            if (!looksSseHeader && "application/json" in contentType) {
+                return AiHttpStreamResult(
+                    code = code,
+                    isEventStream = false,
+                    body = response.body.text("UTF-8"),
+                )
+            }
+            // 逐块读取 byteStream，兼容真 SSE 流与未标 Content-Type 的流式/普通 JSON 响应
+            val input = response.body.byteStream()
+            val chunkBuf = ByteArray(4096)
+            var lineBytes = ByteArray(1024)
+            var lineLen = 0
+            val fallbackBody = StringBuilder()
+            var detectedSse = looksSseHeader
+            var sawAnyByte = false
+
+            suspend fun flushLine() {
+                if (lineLen == 0) {
+                    if (detectedSse) onSseLine("")
+                    return
+                }
+                val rawLen = if (lineBytes[lineLen - 1] == '\r'.code.toByte()) lineLen - 1 else lineLen
+                val line = lineBytes.decodeToString(0, rawLen)
+                lineLen = 0
+                if (!detectedSse) {
+                    val trimmed = line.trimStart()
+                    if (trimmed.startsWith("data:") || trimmed.startsWith("event:") || trimmed.startsWith(":")) {
+                        detectedSse = true
+                        if (fallbackBody.isNotEmpty()) {
+                            fallbackBody.toString().lineSequence().forEach { prev -> onSseLine(prev) }
+                            fallbackBody.clear()
+                        }
+                        onSseLine(line)
+                    } else {
+                        if (fallbackBody.isNotEmpty()) fallbackBody.append('\n')
+                        fallbackBody.append(line)
+                    }
+                } else {
+                    onSseLine(line)
+                }
+            }
+
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val read = input.read(chunkBuf)
+                if (read <= 0) break
+                sawAnyByte = true
+                for (i in 0 until read) {
+                    val b = chunkBuf[i]
+                    if (b == '\n'.code.toByte()) {
+                        flushLine()
+                    } else {
+                        if (lineLen == lineBytes.size) {
+                            lineBytes = lineBytes.copyOf(lineBytes.size * 2)
+                        }
+                        lineBytes[lineLen++] = b
+                    }
+                }
+            }
+            if (lineLen > 0) flushLine()
+            AiHttpStreamResult(
+                code = code,
+                isEventStream = detectedSse && sawAnyByte,
+                body = if (detectedSse) "" else fallbackBody.toString(),
+            )
         } finally {
             response.close()
         }
@@ -174,20 +352,227 @@ class OpenAiCompatClient(
         temperature: Double? = null,
         maxTokens: Int? = null,
         timeoutMs: Long = DEFAULT_COMPLETION_TIMEOUT_MS,
+        stream: Boolean = true,
+        stageLabel: String = "AI 模型推理",
+        onStreamProgress: ((AiStreamProgress) -> Unit)? = null,
     ): AiChatCompletionResult {
         val clean = config.normalized()
         validateConfig(clean)
         val endpoint = try {
             normalizeChatCompletionsUrl(clean.baseUrl)
         } catch (e: IllegalArgumentException) {
-            throw AiServiceException(e.message ?: "Base URL 格式无效")
+            val msg = e.message ?: "Base URL 格式无效"
+            throw AiServiceException(
+                message = msg,
+                diagnostics = AiErrorDiagnostics(
+                    category = AiErrorCategory.CONFIG_INVALID,
+                    stage = stageLabel,
+                    summary = msg,
+                    model = clean.model,
+                    endpoint = sanitizeEndpointForDisplay(clean.baseUrl, clean.apiKey),
+                    suggestion = "请检查 AI 接口配置中的 Base URL 是否为合法的 http/https 地址。",
+                ),
+            )
         }
 
+        val promptChars = messages.sumOf { it.content.length }
+        val displayEndpoint = sanitizeEndpointForDisplay(endpoint, clean.apiKey)
+
+        if (!stream) {
+            return executeNonStreamingCompletion(
+                clean = clean,
+                endpoint = endpoint,
+                displayEndpoint = displayEndpoint,
+                messages = messages,
+                promptChars = promptChars,
+                temperature = temperature,
+                maxTokens = maxTokens,
+                timeoutMs = timeoutMs,
+                stageLabel = stageLabel,
+            )
+        }
+
+        val streamPayload = buildRequestPayload(
+            model = clean.model,
+            messages = messages,
+            temperature = temperature,
+            maxTokens = maxTokens,
+            stream = true,
+        )
+        val headers = mapOf(
+            "Authorization" to "Bearer ${clean.apiKey}",
+            "Content-Type" to "application/json",
+            "Accept" to "text/event-stream, application/json",
+        )
+
+        val mark = TimeSource.Monotonic.markNow()
+        val accumulator = SseCompletionAccumulator(requestedModel = clean.model)
+        var lastReportedChars = 0
+
+        val streamResult = try {
+            transport.postJsonStream(
+                url = endpoint,
+                headers = headers,
+                body = streamPayload,
+                readTimeoutMs = timeoutMs,
+                callTimeoutMs = maxOf(timeoutMs, DEFAULT_STREAM_CALL_TIMEOUT_MS),
+            ) { line ->
+                accumulator.consumeLine(line)
+                val totalChars = accumulator.contentLength + accumulator.reasoningLength
+                if (onStreamProgress != null && (totalChars - lastReportedChars >= 32 || (lastReportedChars == 0 && totalChars > 0))) {
+                    lastReportedChars = totalChars
+                    onStreamProgress(
+                        AiStreamProgress(
+                            contentChars = accumulator.contentLength,
+                            reasoningChars = accumulator.reasoningLength,
+                            elapsedMs = mark.elapsedNow().inWholeMilliseconds,
+                        )
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+            val streamedChars = accumulator.contentLength + accumulator.reasoningLength
+            val diag = buildTransportDiagnostics(
+                e = e,
+                apiKey = clean.apiKey,
+                stageLabel = stageLabel,
+                model = clean.model,
+                endpoint = displayEndpoint,
+                promptChars = promptChars,
+                elapsedMs = elapsedMs,
+                streamedChars = streamedChars,
+                timeoutMs = timeoutMs,
+            )
+            throw AiServiceException(
+                message = diag.summary,
+                cause = e,
+                diagnostics = diag,
+            )
+        }
+        val latencyMs = mark.elapsedNow().inWholeMilliseconds
+
+        if (!streamResult.isSuccessful) {
+            val detail = extractApiErrorMessage(streamResult.body)
+            if ((streamResult.code == 400 || streamResult.code == 422) &&
+                detail != null && detail.contains("stream", ignoreCase = true)
+            ) {
+                return executeNonStreamingCompletion(
+                    clean = clean,
+                    endpoint = endpoint,
+                    displayEndpoint = displayEndpoint,
+                    messages = messages,
+                    promptChars = promptChars,
+                    temperature = temperature,
+                    maxTokens = maxTokens,
+                    timeoutMs = timeoutMs,
+                    stageLabel = stageLabel,
+                )
+            }
+            val rawMessage = formatHttpError(streamResult.code, detail)
+            val safeMessage = sanitizeErrorMessage(rawMessage, clean.apiKey)
+            throw AiServiceException(
+                message = safeMessage,
+                httpCode = streamResult.code,
+                diagnostics = AiErrorDiagnostics(
+                    category = AiErrorCategory.HTTP_ERROR,
+                    stage = stageLabel,
+                    summary = safeMessage,
+                    detail = sanitizeErrorMessage(detail.orEmpty(), clean.apiKey),
+                    model = clean.model,
+                    endpoint = displayEndpoint,
+                    promptChars = promptChars,
+                    elapsedMs = latencyMs,
+                    streamedChars = accumulator.contentLength + accumulator.reasoningLength,
+                    httpCode = streamResult.code,
+                    suggestion = suggestForHttpError(streamResult.code),
+                ),
+            )
+        }
+
+        if (streamResult.isEventStream) {
+            accumulator.streamError?.let { err ->
+                val safeErr = sanitizeErrorMessage(err, clean.apiKey)
+                throw AiServiceException(
+                    message = safeErr,
+                    diagnostics = AiErrorDiagnostics(
+                        category = AiErrorCategory.HTTP_ERROR,
+                        stage = stageLabel,
+                        summary = safeErr,
+                        model = clean.model,
+                        endpoint = displayEndpoint,
+                        promptChars = promptChars,
+                        elapsedMs = latencyMs,
+                        streamedChars = accumulator.contentLength + accumulator.reasoningLength,
+                        suggestion = "模型流式响应中途返回错误，可更换模型或稍后重试。",
+                    ),
+                )
+            }
+            val finalContent = accumulator.buildContent()
+            if (finalContent.isBlank()) {
+                val msg = "AI 流式接口返回了空内容"
+                throw AiServiceException(
+                    message = msg,
+                    diagnostics = AiErrorDiagnostics(
+                        category = AiErrorCategory.PARSE_ERROR,
+                        stage = stageLabel,
+                        summary = msg,
+                        model = clean.model,
+                        endpoint = displayEndpoint,
+                        promptChars = promptChars,
+                        elapsedMs = latencyMs,
+                        streamedChars = accumulator.reasoningLength,
+                        suggestion = "若该接口不兼容 SSE，可尝试切换模型或检查代理设置。",
+                    ),
+                )
+            }
+            if (onStreamProgress != null) {
+                onStreamProgress(
+                    AiStreamProgress(
+                        contentChars = accumulator.contentLength,
+                        reasoningChars = accumulator.reasoningLength,
+                        elapsedMs = latencyMs,
+                    )
+                )
+            }
+            return AiChatCompletionResult(
+                content = finalContent,
+                model = accumulator.actualModel,
+                finishReason = accumulator.finishReason,
+                latencyMs = latencyMs,
+            )
+        }
+
+        return parseCompletionResponseWithDiagnostics(
+            responseBody = streamResult.body,
+            requestedModel = clean.model,
+            apiKey = clean.apiKey,
+            latencyMs = latencyMs,
+            stageLabel = stageLabel,
+            endpoint = displayEndpoint,
+            promptChars = promptChars,
+        )
+    }
+
+    private suspend fun executeNonStreamingCompletion(
+        clean: AiApiConfig,
+        endpoint: String,
+        displayEndpoint: String,
+        messages: List<AiChatMessage>,
+        promptChars: Int,
+        temperature: Double?,
+        maxTokens: Int?,
+        timeoutMs: Long,
+        stageLabel: String,
+    ): AiChatCompletionResult {
         val requestPayload = buildRequestPayload(
             model = clean.model,
             messages = messages,
             temperature = temperature,
             maxTokens = maxTokens,
+            stream = false,
         )
         val headers = mapOf(
             "Authorization" to "Bearer ${clean.apiKey}",
@@ -206,9 +591,22 @@ class OpenAiCompatClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+            val diag = buildTransportDiagnostics(
+                e = e,
+                apiKey = clean.apiKey,
+                stageLabel = stageLabel,
+                model = clean.model,
+                endpoint = displayEndpoint,
+                promptChars = promptChars,
+                elapsedMs = elapsedMs,
+                streamedChars = 0,
+                timeoutMs = timeoutMs,
+            )
             throw AiServiceException(
-                message = formatTransportFailure(e, clean.apiKey),
+                message = diag.summary,
                 cause = e,
+                diagnostics = diag,
             )
         }
         val latencyMs = mark.elapsedNow().inWholeMilliseconds
@@ -216,18 +614,70 @@ class OpenAiCompatClient(
         if (!httpResponse.isSuccessful) {
             val detail = extractApiErrorMessage(httpResponse.body)
             val rawMessage = formatHttpError(httpResponse.code, detail)
+            val safeMessage = sanitizeErrorMessage(rawMessage, clean.apiKey)
             throw AiServiceException(
-                message = sanitizeErrorMessage(rawMessage, clean.apiKey),
+                message = safeMessage,
                 httpCode = httpResponse.code,
+                diagnostics = AiErrorDiagnostics(
+                    category = AiErrorCategory.HTTP_ERROR,
+                    stage = stageLabel,
+                    summary = safeMessage,
+                    detail = sanitizeErrorMessage(detail.orEmpty(), clean.apiKey),
+                    model = clean.model,
+                    endpoint = displayEndpoint,
+                    promptChars = promptChars,
+                    elapsedMs = latencyMs,
+                    httpCode = httpResponse.code,
+                    suggestion = suggestForHttpError(httpResponse.code),
+                ),
             )
         }
 
-        return parseCompletionResponse(
+        return parseCompletionResponseWithDiagnostics(
             responseBody = httpResponse.body,
             requestedModel = clean.model,
             apiKey = clean.apiKey,
             latencyMs = latencyMs,
+            stageLabel = stageLabel,
+            endpoint = displayEndpoint,
+            promptChars = promptChars,
         )
+    }
+
+    private fun parseCompletionResponseWithDiagnostics(
+        responseBody: String,
+        requestedModel: String,
+        apiKey: String,
+        latencyMs: Long,
+        stageLabel: String,
+        endpoint: String,
+        promptChars: Int,
+    ): AiChatCompletionResult {
+        return try {
+            parseCompletionResponse(
+                responseBody = responseBody,
+                requestedModel = requestedModel,
+                apiKey = apiKey,
+                latencyMs = latencyMs,
+            )
+        } catch (e: AiServiceException) {
+            if (e.diagnostics != null) throw e
+            throw AiServiceException(
+                message = e.message ?: "AI 响应解析失败",
+                httpCode = e.httpCode,
+                cause = e.cause,
+                diagnostics = AiErrorDiagnostics(
+                    category = AiErrorCategory.PARSE_ERROR,
+                    stage = stageLabel,
+                    summary = e.message ?: "AI 响应解析失败",
+                    model = requestedModel,
+                    endpoint = endpoint,
+                    promptChars = promptChars,
+                    elapsedMs = latencyMs,
+                    suggestion = "检查 Base URL 是否指向标准 OpenAI 兼容接口，或切换模型重试。",
+                ),
+            )
+        }
     }
 
     /**
@@ -277,6 +727,8 @@ class OpenAiCompatClient(
                 temperature = null,
                 maxTokens = null,
                 timeoutMs = timeoutMs,
+                stream = false,
+                stageLabel = "连接测试",
             )
             val preview = result.content
                 .replace(WHITESPACE_REGEX, " ")
@@ -399,6 +851,7 @@ class OpenAiCompatClient(
         messages: List<AiChatMessage>,
         temperature: Double?,
         maxTokens: Int?,
+        stream: Boolean = false,
     ): String {
         val jsonObject = buildJsonObject {
             put("model", model)
@@ -410,6 +863,9 @@ class OpenAiCompatClient(
                     })
                 }
             })
+            if (stream) {
+                put("stream", true)
+            }
             if (temperature != null && supportsTemperature(model)) {
                 put("temperature", temperature)
             }
@@ -567,8 +1023,129 @@ class OpenAiCompatClient(
     }
 
     companion object {
-        const val DEFAULT_COMPLETION_TIMEOUT_MS: Long = 90_000L
+        const val DEFAULT_COMPLETION_TIMEOUT_MS: Long = 180_000L
+        const val DEFAULT_STREAM_CALL_TIMEOUT_MS: Long = 300_000L
         const val DEFAULT_TEST_TIMEOUT_MS: Long = 25_000L
+
+        internal class SseCompletionAccumulator(
+            requestedModel: String,
+        ) {
+            private val contentBuilder = StringBuilder()
+            private val reasoningBuilder = StringBuilder()
+            var actualModel: String = requestedModel
+                private set
+            var finishReason: String? = null
+                private set
+            var streamError: String? = null
+                private set
+            val contentLength: Int get() = contentBuilder.length
+            val reasoningLength: Int get() = reasoningBuilder.length
+
+            fun consumeLine(rawLine: String) {
+                val trimmed = rawLine.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith(":")) return
+                if (!trimmed.startsWith("data:")) return
+                val payload = trimmed.removePrefix("data:").trim()
+                if (payload.isEmpty() || payload == "[DONE]") return
+                val root = runCatching { parseToJsonElementLenient(payload) as? JsonObject }.getOrNull() ?: return
+                if (root["error"] != null && root["choices"] == null) {
+                    streamError = extractErrorFromElement(root["error"]) ?: "流式服务返回错误"
+                    return
+                }
+                (root["model"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                    actualModel = it
+                }
+                val choices = root["choices"] as? JsonArray ?: return
+                val first = choices.firstOrNull() as? JsonObject ?: return
+                (first["finish_reason"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                    finishReason = it
+                }
+                val delta = first["delta"] as? JsonObject ?: first["message"] as? JsonObject
+                extractContentText(delta?.get("content"))?.let { contentBuilder.append(it) }
+                val reasoning = extractContentText(delta?.get("reasoning_content"))
+                    ?: extractContentText(delta?.get("reasoning"))
+                if (reasoning != null) reasoningBuilder.append(reasoning)
+                if (delta == null) {
+                    (first["text"] as? JsonPrimitive)?.contentOrNull?.let { contentBuilder.append(it) }
+                }
+            }
+
+            fun buildContent(): String = contentBuilder.toString()
+        }
+
+        internal fun sanitizeEndpointForDisplay(rawUrl: String, apiKey: String): String {
+            return sanitizeErrorMessage(rawUrl.substringBefore('?').substringBefore('#'), apiKey)
+        }
+
+        private fun suggestForHttpError(code: Int): String = when (code) {
+            401 -> "请检查 AI 接口配置里的 API Key 是否正确、是否有多余空格。"
+            403 -> "当前 Key 无权访问该模型或地区受限，请更换模型或检查代理节点。"
+            404 -> "请核对 Base URL 路径和模型名称是否正确（可使用「拉取模型」选择）。"
+            429 -> "触发频率限制或额度不足，请稍后重试或切换其他模型。"
+            in 500..599 -> "AI 服务端临时异常，建议稍后重试或临时切换备用模型。"
+            else -> "请核对接口地址、模型名称及网络代理后重试。"
+        }
+
+        private fun buildTransportDiagnostics(
+            e: Throwable,
+            apiKey: String,
+            stageLabel: String,
+            model: String,
+            endpoint: String,
+            promptChars: Int,
+            elapsedMs: Long,
+            streamedChars: Int,
+            timeoutMs: Long,
+        ): AiErrorDiagnostics {
+            val raw = e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName ?: "网络请求失败"
+            val lower = raw.lowercase()
+            val sec = ((elapsedMs + 500L) / 1000L).coerceAtLeast(1L)
+            val category = when {
+                "unable to resolve host" in lower || "unknownhost" in lower -> AiErrorCategory.DNS_FAILED
+                "connect" in lower && ("refused" in lower || "reset" in lower || "failed" in lower) -> AiErrorCategory.CONNECT_FAILED
+                "ssl" in lower || "tls" in lower || "certificate" in lower -> AiErrorCategory.TLS_FAILED
+                "timeout" in lower || "timed out" in lower -> {
+                    if ("connect" in lower || (elapsedMs in 18_000L..23_000L && streamedChars == 0 && timeoutMs >= 30_000L)) {
+                        AiErrorCategory.CONNECT_FAILED
+                    } else {
+                        AiErrorCategory.MODEL_TIMEOUT
+                    }
+                }
+                else -> AiErrorCategory.UNKNOWN
+            }
+            val summary = when (category) {
+                AiErrorCategory.DNS_FAILED -> "无法解析 AI 接口域名（$endpoint）"
+                AiErrorCategory.CONNECT_FAILED -> "无法连接到 AI 接口（已等待 ${sec}s，可能连接超时或代理不通）"
+                AiErrorCategory.TLS_FAILED -> "AI 接口 TLS/证书校验失败"
+                AiErrorCategory.MODEL_TIMEOUT -> if (streamedChars > 0) {
+                    "等待模型继续输出超时（已等 ${sec}s，已接收 $streamedChars 字，输入约 $promptChars 字）"
+                } else {
+                    "等待模型首字节响应超时（已等 ${sec}s，输入约 $promptChars 字）"
+                }
+                else -> sanitizeErrorMessage("网络请求失败: $raw", apiKey)
+            }
+            val suggestion = when (category) {
+                AiErrorCategory.DNS_FAILED, AiErrorCategory.CONNECT_FAILED ->
+                    "请检查网络与代理是否畅通，并在「AI 接口配置」里点一次「测试连接」。"
+                AiErrorCategory.TLS_FAILED ->
+                    "请检查系统时间、代理证书或更换官方 HTTPS 端点。"
+                AiErrorCategory.MODEL_TIMEOUT ->
+                    "思考模型处理大上下文耗时较长：建议切换更快的模型（如 gemini-3.8-flash），或在编辑页关闭「联网探测并自动验证」缩小输入。"
+                else -> "可参考下方详情排查网络或接口状态后再重试。"
+            }
+            return AiErrorDiagnostics(
+                category = category,
+                stage = stageLabel,
+                summary = sanitizeErrorMessage(summary, apiKey),
+                detail = sanitizeErrorMessage("${e::class.simpleName ?: "Error"}: $raw", apiKey),
+                model = model,
+                endpoint = endpoint,
+                promptChars = promptChars,
+                elapsedMs = elapsedMs,
+                streamedChars = streamedChars,
+                suggestion = suggestion,
+            )
+        }
 
         private val WHITESPACE_REGEX = Regex("""\s+""")
         private val BEARER_TOKEN_REGEX = Regex("""Bearer\s+[A-Za-z0-9._\-+/=]+""", RegexOption.IGNORE_CASE)

@@ -19,8 +19,8 @@ internal fun isLoginRepairRequest(instruction: String): Boolean =
 /** 公共页面 GET，不读取书源已保存的登录头、Cookie、密码或执行书源脚本。 */
 internal suspend fun fetchPublicSourcePage(pageUrl: String): AiFetchedPage {
     val response = KmpHttpClientBuilder()
-        .readTimeout(10.seconds)
-        .callTimeout(10.seconds)
+        .readTimeout(15.seconds)
+        .callTimeout(15.seconds)
         .build()
         .newCallResponse {
             url(pageUrl)
@@ -28,10 +28,59 @@ internal suspend fun fetchPublicSourcePage(pageUrl: String): AiFetchedPage {
             get()
         }
     return try {
-        AiFetchedPage(response.request.url.toString(), response.body.text(), response.code)
+        val text = response.body.text()
+        AiFetchedPage(response.request.url.toString(), text.take(250_000), response.code)
     } finally {
         response.close()
     }
+}
+
+private val PUBLIC_JS_PATH_REGEX = Regex("""\.m?js$""", RegexOption.IGNORE_CASE)
+
+/**
+ * 解析并校验 `inspect` 允许读取的公开地址：
+ * 1. 与站点同源的公开页面 / 接口（原规则）；
+ * 2. 或已被已抓取 HTML 引用的外链 `.js` 静态脚本（及同一 CDN 脚本目录下的兄弟 `.js`，便于排查异步分页接口）。
+ * 严禁包含凭据参数、非 http(s) 协议或用户信息 `@`。
+ */
+internal fun resolvePublicInspectUrl(
+    baseUrl: String,
+    value: String,
+    allowedScriptUrls: Set<String> = emptySet(),
+    allowedScriptPrefixes: Set<String> = emptySet(),
+): String? {
+    resolvePublicSourceUrl(baseUrl, value)?.let { return it }
+    if (!baseUrl.isAbsUrl()) return null
+    val raw = value.trim().substringBefore('#')
+    if (raw.isBlank() || raw.any { it.isWhitespace() || it in "{}<>\"'()," } ||
+        credentialQuery.containsMatchIn(raw) ||
+        raw.startsWith("@js:", true) || (!raw.isAbsUrl() && !raw.startsWith("//") && ':' in raw.substringBefore('/'))
+    ) {
+        return null
+    }
+    val url = AiBookSourceGenerator.resolveAbsoluteUrl(baseUrl, raw)
+    if (!url.isAbsUrl()) return null
+    val urlOrigin = AiBookSourceGenerator.extractOriginUrl(url)
+    if ('@' in urlOrigin) return null
+    val pathNoQuery = url.substringBefore('?')
+    if (!PUBLIC_JS_PATH_REGEX.containsMatchIn(pathNoQuery)) return null
+    val normalized = pathNoQuery.lowercase()
+    if (allowedScriptUrls.any { it.substringBefore('?').equals(pathNoQuery, ignoreCase = true) }) {
+        return url
+    }
+    if (allowedScriptPrefixes.any { prefix -> normalized.startsWith(prefix) }) {
+        return url
+    }
+    return null
+}
+
+internal fun extractScriptDirectoryPrefix(scriptUrl: String): String? {
+    val clean = scriptUrl.trim().substringBefore('#').substringBefore('?')
+    if (!clean.isAbsUrl()) return null
+    val lastSlash = clean.lastIndexOf('/')
+    val schemeEnd = clean.indexOf("://")
+    if (lastSlash <= schemeEnd + 3) return null
+    return clean.substring(0, lastSlash + 1).lowercase()
 }
 
 internal fun resolvePublicSourceUrl(baseUrl: String, value: String): String? {

@@ -1950,4 +1950,27 @@
     <string name="ai_source_gen_applied_edit_toast">Applied generated source to editor—review and save when ready</string>
     <string name="ai_source_gen_save_failed">Failed to save source: %1$s</string>
     <string name="ai_source_gen_failed">AI source generation failed</string>
+    <string name="ai_bg_run_in_background">Run in background</string>
+    <string name="ai_bg_bubble_running_fix">AI Fixing</string>
+    <string name="ai_bg_bubble_running_gen">AI Gen %1$d/%2$d</string>
+    <string name="ai_bg_bubble_completed">Done · Tap to review</string>
+    <string name="ai_bg_bubble_failed">Failed · Tap for details</string>
+    <string name="ai_diag_category_config">Config Error</string>
+    <string name="ai_diag_category_dns">DNS Failed</string>
+    <string name="ai_diag_category_connect">Connect Failed</string>
+    <string name="ai_diag_category_tls">TLS/SSL Error</string>
+    <string name="ai_diag_category_model_timeout">Model Timeout</string>
+    <string name="ai_diag_category_site_timeout">Site Timeout</string>
+    <string name="ai_diag_category_http">API HTTP Error</string>
+    <string name="ai_diag_category_parse">Parse Error</string>
+    <string name="ai_diag_category_unknown">Request Error</string>
+    <string name="ai_diag_stage">Failed stage: %1$s</string>
+    <string name="ai_diag_suggestion">Suggested action</string>
+    <string name="ai_diag_completed_steps">Completed steps</string>
+    <string name="ai_diag_detail_expand">Show technical details</string>
+    <string name="ai_diag_detail_collapse">Hide technical details</string>
+    <string name="ai_source_fix_deep_mode_label">Web inspect &amp; auto-verify</string>
+    <string name="ai_source_fix_deep_mode_desc">Fast targeted edit by default; enable to inspect site scripts and run verification</string>
+    <string name="ai_source_fix_stream_progress">Received %1$d chars · %2$ds</string>
+    <string name="ai_source_fix_auto_applied_banner">Verified and auto-applied to book source</string>
 </resources>

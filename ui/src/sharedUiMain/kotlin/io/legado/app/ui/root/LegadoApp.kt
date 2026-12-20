@@ -73,6 +73,7 @@ import io.legado.app.ui.book.read.ReadBookEvents
 import io.legado.app.ui.book.read.ReadConfigChange
 import io.legado.app.ui.book.read.readerAutoPageActive
 import io.legado.app.ui.book.read.readerMenuLayoutVisible
+import io.legado.app.ui.book.source.AiBackgroundTaskOverlay
 import io.legado.app.ui.book.video.VideoPlayScreenModel
 import io.legado.app.ui.book.video.VideoPlayPlatformProviders
 import io.legado.app.ui.bookshelf.CoverSlotRatio
@@ -643,6 +644,9 @@ fun LegadoApp(
                 OverlayContentHost(overlay)
                 }
             }
+
+            // 全局 App 内 AI 后台悬浮气泡与展开宿主（四端共享，脱离弹窗与页面生命周期）
+            AiBackgroundTaskOverlay(navigator)
         }
         }
         } // LocalSharedTransitionScope

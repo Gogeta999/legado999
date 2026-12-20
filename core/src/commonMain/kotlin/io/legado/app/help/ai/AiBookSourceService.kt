@@ -58,6 +58,8 @@ data class AiBookSourceFixRequest(
     val userInstruction: String = "",
     val debugLogs: List<String> = emptyList(),
     val capturedSources: Map<String, String> = emptyMap(),
+    /** 是否启用联网探测与多轮深度分析：调试页默认开启，编辑页默认关闭（听话快改）。 */
+    val deepInspectAndVerify: Boolean = (mode == AiBookSourceFixMode.DEBUG_FIX),
 )
 
 data class AiBookSourceFixResult(
@@ -97,19 +99,31 @@ class AiBookSourceService(
         config: AiApiConfig = configLoader(),
         verify: suspend (BookSource) -> AiSourceVerification,
         onProgress: suspend (round: Int, verifying: Boolean) -> Unit = { _, _ -> },
+        onAssistantProgress: ((AiAssistantProgress) -> Unit)? = null,
     ): Result<AiBookSourceFixResult> {
         var current = request
         var previous: AiBookSourceFixResult? = null
         var elapsed = 0L
         val seen = mutableSetOf(AiBookSourcePatcher.serializeSourceForPrompt(request.bookSource))
+        val completedSteps = mutableListOf<String>()
         for (round in 1..3) {
             onProgress(round, false)
-            val attempt = fixBookSource(current, config)
+            val attempt = fixBookSource(
+                request = current,
+                config = config,
+                stagePrefix = "第 $round/3 轮 AI 修复",
+                onAssistantProgress = { prog ->
+                    onAssistantProgress?.invoke(
+                        prog.copy(completedSteps = completedSteps + prog.completedSteps)
+                    )
+                },
+            )
             val repaired = attempt.getOrElse { error ->
-                val last = previous ?: return Result.failure(error)
+                val last = previous ?: return Result.failure(enrichWithSteps(error, "第 $round/3 轮 AI 修复", completedSteps))
                 return Result.success(last.copy(warnings = last.warnings + "第 $round 轮 AI 修复失败：${error.message.orEmpty()}"))
             }
             elapsed += repaired.latencyMs
+            completedSteps.add("第 $round 轮 AI 生成补丁（${repaired.diffs.size} 处改动，${repaired.latencyMs}ms）")
             val candidate = repaired.patchedSource
             var merged = repaired.copy(
                 originalSource = request.bookSource,
@@ -127,6 +141,12 @@ class AiBookSourceService(
                 return Result.success(merged.copy(warnings = merged.warnings + "书源地址发生变化，请核对后应用。"))
             }
             onProgress(round, true)
+            onAssistantProgress?.invoke(
+                AiAssistantProgress(
+                    stageLabel = "第 $round/3 轮 · 本地调试验证中",
+                    completedSteps = completedSteps.toList(),
+                )
+            )
             val verification = try {
                 verify(candidate)
             } catch (e: CancellationException) {
@@ -136,8 +156,10 @@ class AiBookSourceService(
             }
             merged = merged.copy(verification = verification.status)
             if (verification.status == AiVerificationStatus.PASSED) {
+                completedSteps.add("第 $round 轮本地验证通过")
                 return Result.success(merged.copy(summary = merged.summary + "\n第 $round 轮调试链路已通过。"))
             }
+            completedSteps.add("第 $round 轮本地验证未通过")
             previous = merged
             if (verification.status == AiVerificationStatus.UNAVAILABLE || round == 3) {
                 return Result.success(merged.copy(warnings = merged.warnings + if (round == 3) "已完成 3 轮修复，当前调试仍未确认通过。" else "未能完成自动验证，请结合实际网站交互继续调试。"))
@@ -150,6 +172,14 @@ class AiBookSourceService(
             )
         }
         error("Unreachable")
+    }
+
+    private fun enrichWithSteps(error: Throwable, stage: String, steps: List<String>): Throwable {
+        if (error is AiServiceException && error.diagnostics != null) {
+            val merged = error.diagnostics.withStageIfBlank(stage).withCompletedSteps(steps)
+            return AiServiceException(error.message ?: merged.summary, error.httpCode, error.cause, merged)
+        }
+        return error
     }
 
     suspend fun testConnection(config: AiApiConfig = configLoader()): AiConnectionTestResult {
@@ -188,23 +218,39 @@ class AiBookSourceService(
     suspend fun fixBookSource(
         request: AiBookSourceFixRequest,
         config: AiApiConfig = configLoader(),
+        stagePrefix: String = if (request.mode == AiBookSourceFixMode.EDIT_ASSIST && !request.deepInspectAndVerify) "AI 定向修改" else "AI 书源修复",
+        onAssistantProgress: ((AiAssistantProgress) -> Unit)? = null,
     ): Result<AiBookSourceFixResult> {
         val effectiveConfig = config.normalized()
+        val assistantMode = if (request.mode == AiBookSourceFixMode.EDIT_ASSIST && !request.deepInspectAndVerify) {
+            AiAssistantMode.FAST_EDIT
+        } else {
+            AiAssistantMode.DEEP_REPAIR
+        }
         return try {
-            val loginEvidence = if (isLoginRepairRequest(request.userInstruction)) {
+            val loginEvidence = if (assistantMode != AiAssistantMode.FAST_EDIT && isLoginRepairRequest(request.userInstruction)) {
+                onAssistantProgress?.invoke(AiAssistantProgress(stageLabel = "正在探测站点登录入口..."))
                 collectLoginEvidence(request.bookSource, loginPageFetcher)
             } else {
                 ""
             }
-            val messages = buildMessages(request, loginEvidence)
+            val messages = buildMessages(request, loginEvidence, assistantMode)
             val completion = assistant.complete(
                 config = effectiveConfig,
                 siteUrl = request.bookSource.bookSourceUrl,
                 messages = messages,
                 temperature = REPAIR_TEMPERATURE,
+                mode = assistantMode,
+                seedHtmlSources = request.capturedSources.values,
+                stagePrefix = stagePrefix,
+                onProgress = onAssistantProgress,
             )
             val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
-            val detectedType = detectSourceType(request)
+            val detectedType = if (assistantMode == AiAssistantMode.FAST_EDIT) {
+                BookSourceType.default
+            } else {
+                detectSourceType(request)
+            }
             val addDetectedType = request.bookSource.bookSourceType == BookSourceType.default &&
                 detectedType != BookSourceType.default && "bookSourceType" !in parsed.patch
             val patch = if (addDetectedType) {
@@ -236,14 +282,40 @@ class AiBookSourceService(
                 e.message?.takeIf { it.isNotBlank() } ?: "AI 修复失败",
                 effectiveConfig.apiKey,
             )
-            Result.failure(AiServiceException(sanitized, cause = e))
+            Result.failure(
+                AiServiceException(
+                    message = sanitized,
+                    cause = e,
+                    diagnostics = AiErrorDiagnostics(
+                        category = AiErrorCategory.UNKNOWN,
+                        stage = stagePrefix,
+                        summary = sanitized,
+                        detail = OpenAiCompatClient.sanitizeErrorMessage("${e::class.simpleName}: ${e.message.orEmpty()}", effectiveConfig.apiKey),
+                        model = effectiveConfig.model,
+                        endpoint = OpenAiCompatClient.sanitizeEndpointForDisplay(effectiveConfig.baseUrl, effectiveConfig.apiKey),
+                    ),
+                )
+            )
         }
     }
 
-    internal fun buildMessages(request: AiBookSourceFixRequest, loginEvidence: String = ""): List<AiChatMessage> {
+    internal fun buildMessages(
+        request: AiBookSourceFixRequest,
+        loginEvidence: String = "",
+        assistantMode: AiAssistantMode = if (request.mode == AiBookSourceFixMode.EDIT_ASSIST && !request.deepInspectAndVerify) {
+            AiAssistantMode.FAST_EDIT
+        } else {
+            AiAssistantMode.DEEP_REPAIR
+        },
+    ): List<AiChatMessage> {
+        val systemPrompt = if (assistantMode == AiAssistantMode.FAST_EDIT) {
+            FAST_EDIT_SYSTEM_PROMPT
+        } else {
+            SYSTEM_PROMPT
+        }
         return listOf(
-            AiChatMessage(role = "system", content = SYSTEM_PROMPT),
-            AiChatMessage(role = "user", content = buildUserPrompt(request, loginEvidence)),
+            AiChatMessage(role = "system", content = systemPrompt),
+            AiChatMessage(role = "user", content = buildUserPrompt(request, loginEvidence, assistantMode)),
         )
     }
 
@@ -255,14 +327,25 @@ class AiBookSourceService(
         }
     }
 
-    internal fun buildUserPrompt(request: AiBookSourceFixRequest, loginEvidence: String = ""): String {
+    internal fun buildUserPrompt(
+        request: AiBookSourceFixRequest,
+        loginEvidence: String = "",
+        assistantMode: AiAssistantMode = if (request.mode == AiBookSourceFixMode.EDIT_ASSIST && !request.deepInspectAndVerify) {
+            AiAssistantMode.FAST_EDIT
+        } else {
+            AiAssistantMode.DEEP_REPAIR
+        },
+    ): String {
         val sb = StringBuilder()
-        when (request.mode) {
-            AiBookSourceFixMode.DEBUG_FIX -> {
+        when {
+            request.mode == AiBookSourceFixMode.DEBUG_FIX -> {
                 sb.appendLine("【任务模式】书源调试修复（结合调试日志与抓包响应定位失败根因，并根据用户需求完整调整相关规则）")
             }
-            AiBookSourceFixMode.EDIT_ASSIST -> {
-                sb.appendLine("【任务模式】书源编辑辅助（请检查当前书源规则并按用户需求优化或修复）")
+            assistantMode == AiAssistantMode.FAST_EDIT -> {
+                sb.appendLine("【任务模式】书源编辑定向快改（请严格按用户指令做最小精准修改，未提及的字段不要擅自改动）")
+            }
+            else -> {
+                sb.appendLine("【任务模式】书源编辑深度辅助（可按需探测页面/外链 JS 脚本并优化或修复书源）")
             }
         }
 
@@ -344,6 +427,29 @@ class AiBookSourceService(
         private const val REPAIR_TEMPERATURE = 0.2
 
         val default: AiBookSourceService = AiBookSourceService()
+
+        val FAST_EDIT_SYSTEM_PROMPT: String = """
+你是 Legado（阅读 3.x / legado999）书源精准编辑助手。
+用户在书源编辑页给出了明确的修改指令，请**严格按照用户指示做最小、精准修改**，不要过度思考，不要擅自改动或重构用户未提及的其他字段。
+
+【严格输出格式】
+只能返回一个合法的 JSON 对象（不要输出 Markdown 标题或额外解释）：
+{
+  "summary": "简明中文说明修改了哪些字段",
+  "patch": {
+    "ruleSearch": {
+      "bookList": "..."
+    }
+  }
+}
+
+【执行准则】
+1. `patch` 中**只写需要新增、修改或清空的字段**；未修改的字段严禁重复输出；清空字段填 `""` 或 `null`。
+2. 嵌套规则（`ruleSearch`、`ruleExplore`、`ruleBookInfo`、`ruleToc`、`ruleContent`、`ruleReview`）只写变化的子字段，其余自动保留。
+3. 严禁修改内部受保护字段（`customOrder`、`enabled`、`lastUpdateTime`、`respondTime`、`weight`、`enableDangerousApi`）。
+4. `ruleSearch.hasMoreRule` / `ruleExplore.hasMoreRule` 若无特殊需要建议留空（默认有新结果自动翻页、无新增自动去重停止）。
+5. 可修改的功能字段：顶层 `bookSourceName`, `bookSourceUrl`, `bookSourceGroup`, `bookSourceType`(0文本/1音频/2图片/3文件/4视频/5RSS), `bookUrlPattern`, `header`, `concurrentRate`, `jsLib`, `enabledCookieJar`, `enabledExplore`, `enabledReview`, `loginUrl`, `loginUi`, `loginCheckJs`, `coverDecodeJs`, `bookSourceComment`, `variableComment`, `searchUrl`, `exploreUrl`, `exploreScreen`, `exploreStyle` 及 6 组规则对象。
+""".trimIndent()
 
         val SYSTEM_PROMPT: String = """
 你是 Legado（阅读 3.x / legado999）书源（BookSource）编写与排障专家。

@@ -20,30 +20,102 @@ class AiSourceAssistantTest {
     }.toString())
 
     @Test
-    fun `模型可按需获取规则文档及真实网页再给出修改`() = runBlocking {
+    fun `模型可按需获取规则文档及真实网页与页面引用的外链脚本再给出修改`() = runBlocking {
         val payloads = mutableListOf<String>()
         val visited = mutableListOf<String>()
         val client = OpenAiCompatClient { _, _, body, _ ->
             payloads.add(body)
-            if (payloads.size == 1) reply("""{"inspect":["/categories","https://other.test/private"],"readDocs":["xpathHelp"]}""")
-            else reply("""{"summary":"已适配分类","patch":{"exploreUrl":"最新::/categories"}}""")
+            if (payloads.size == 1) {
+                reply(
+                    """{"inspect":["/categories","https://cdn.static.test/v1/js/loadMore.js","https://cdn.static.test/v1/js/pager.js","https://other.test/private"],"readDocs":["xpathHelp"]}"""
+                )
+            } else {
+                reply("""{"summary":"已适配分类","patch":{"exploreUrl":"最新::/categories"}}""")
+            }
         }
         val assistant = AiSourceAssistant(
             client,
             fetchPage = { url ->
                 visited.add(url)
-                AiFetchedPage(url, "<main class='actual-categories'>分类</main>")
+                if (url.endsWith(".js")) {
+                    AiFetchedPage(url, "/* comment */ function next() { return '/api/more?p=2'; }")
+                } else {
+                    AiFetchedPage(url, "<main class='actual-categories'>分类</main>")
+                }
             },
             readDoc = { "实际文档 $it" },
         )
-        val result = assistant.complete(config, "https://source.test", listOf(AiChatMessage("system", "rules"), AiChatMessage("user", "添加发现分类")), 0.2)
+        val seedHtml = """<html><head><script src="https://cdn.static.test/v1/js/loadMore.js"></script></head><body></body></html>"""
+        val result = assistant.complete(
+            config = config,
+            siteUrl = "https://source.test",
+            messages = listOf(AiChatMessage("system", "rules"), AiChatMessage("user", "添加发现分类")),
+            temperature = 0.2,
+            mode = AiAssistantMode.DEEP_REPAIR,
+            seedHtmlSources = listOf(seedHtml),
+        )
 
-        assertEquals(listOf("https://source.test/categories"), visited)
+        assertEquals(
+            listOf(
+                "https://source.test/categories",
+                "https://cdn.static.test/v1/js/loadMore.js",
+                "https://cdn.static.test/v1/js/pager.js",
+            ),
+            visited,
+        )
         assertEquals(2, payloads.size)
-        assertTrue(payloads.first().contains("实际文档 jsHelp"))
+        // DEEP_REPAIR 不预塞两本大文档，降低首字延迟
+        assertFalse(payloads.first().contains("实际文档 jsHelp"))
+        assertTrue(payloads.first().contains("loadMore.js"))
         assertTrue(payloads.last().contains("actual-categories"))
+        assertTrue(payloads.last().contains("/api/more?p=2"))
         assertTrue(payloads.last().contains("实际文档 xpathHelp"))
         assertTrue(result.content.contains("exploreUrl"))
+    }
+
+    @Test
+    fun `FULL_GENERATE 预加载核心文档而 FAST_EDIT 单轮直出不联网探测`() = runBlocking {
+        val genPayloads = mutableListOf<String>()
+        val genClient = OpenAiCompatClient { _, _, body, _ ->
+            genPayloads.add(body)
+            reply("""{"summary":"ok","patch":{}}""")
+        }
+        val genAssistant = AiSourceAssistant(genClient, readDoc = { "参考文档 $it" })
+        genAssistant.complete(
+            config = config,
+            siteUrl = "https://source.test",
+            messages = listOf(AiChatMessage("system", "sys"), AiChatMessage("user", "generate")),
+            temperature = 0.2,
+            mode = AiAssistantMode.FULL_GENERATE,
+        )
+        assertTrue(genPayloads.first().contains("参考文档 ruleHelp"))
+        assertTrue(genPayloads.first().contains("参考文档 jsHelp"))
+
+        var fetched = false
+        val fastPayloads = mutableListOf<String>()
+        val fastClient = OpenAiCompatClient { _, _, body, _ ->
+            fastPayloads.add(body)
+            reply("""{"summary":"只改了分页","patch":{"ruleExplore":{"hasMoreRule":"@js:true"}}}""")
+        }
+        val fastAssistant = AiSourceAssistant(
+            fastClient,
+            fetchPage = {
+                fetched = true
+                AiFetchedPage(it, "<html/>")
+            },
+            readDoc = { "参考文档 $it" },
+        )
+        val fastResult = fastAssistant.complete(
+            config = config,
+            siteUrl = "https://source.test",
+            messages = listOf(AiChatMessage("system", "sys"), AiChatMessage("user", "把 hasMoreRule 改成 true")),
+            temperature = 0.2,
+            mode = AiAssistantMode.FAST_EDIT,
+        )
+        assertFalse(fetched)
+        assertEquals(1, fastPayloads.size)
+        assertFalse(fastPayloads.first().contains("参考文档 ruleHelp"))
+        assertTrue(fastResult.content.contains("hasMoreRule"))
     }
 
     @Test
