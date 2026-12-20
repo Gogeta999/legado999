@@ -1,5 +1,6 @@
 package io.legado.app.help.ai
 
+import io.legado.app.data.entities.BookSource
 import io.legado.app.utils.KS_JSON
 import io.legado.app.utils.parseToJsonElementLenient
 import kotlinx.serialization.json.JsonArray
@@ -29,10 +30,31 @@ object AiHtmlSlimmer {
     private val MULTI_NEWLINE_REGEX = Regex("""\n{2,}""")
     private val SPACE_AROUND_NEWLINE_REGEX = Regex("""[ \t]*\n[ \t]*""")
 
-    const val DEFAULT_MAX_SOURCE_CHARS = 8_000
-    const val DEFAULT_MAX_HOMEPAGE_CHARS = 9_000
-    const val DEFAULT_MAX_TOTAL_SOURCES_CHARS = 22_000
-    const val DEFAULT_MAX_LOGS_CHARS = 6_000
+    private val LINK_TAG_REGEX = Regex("""<link\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val SCRIPT_DATA_REGEX = Regex(
+        """application/(?:ld\+)?json|__NEXT_DATA__|__NUXT__|player_[a-z0-9]+|vod_play_url|playUrl|\.(?:m3u8|mp4|mp3|m4a)\b|/api/[^"'\s]+|\bfetch\s*\(""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val INLINE_STYLE_ATTR_REGEX = Regex("""\s+style\s*=\s*(?:"([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE)
+    private val RULE_TOKEN_REGEX = Regex("""[A-Za-z][A-Za-z0-9_-]{3,40}""")
+    private val GENERIC_HTML_TOKENS = setOf(
+        "html", "head", "body", "meta", "title", "link", "script", "style",
+        "div", "span", "section", "article", "header", "footer", "main", "aside",
+        "table", "tbody", "thead", "tr", "td", "th", "ul", "ol", "li", "dl", "dt", "dd",
+        "form", "input", "button", "select", "option", "label", "textarea",
+        "href", "src", "text", "html", "ownText", "textNodes", "all", "attr", "data",
+        "class", "tag", "id", "css", "xpath", "json", "regex", "true", "false", "null",
+        "http", "https", "www", "com", "net", "org", "method", "post", "get", "charset",
+        "utf", "gbk", "headers", "user", "agent", "referer", "cookie", "webview",
+        "page", "key", "result", "java", "baseUrl", "source", "book", "chapter",
+        "content", "name", "author", "intro", "cover", "image", "img", "url",
+        "not", "has", "first", "last", "child", "type", "nth", "contains",
+    )
+
+    const val DEFAULT_MAX_SOURCE_CHARS = 36_000
+    const val DEFAULT_MAX_HOMEPAGE_CHARS = 24_000
+    const val DEFAULT_MAX_TOTAL_SOURCES_CHARS = 52_000
+    const val DEFAULT_MAX_LOGS_CHARS = 10_000
 
     /**
      * 瘦身站点首页响应，供“按网址自动生成书源”阶段 1 分析使用。
@@ -59,7 +81,7 @@ object AiHtmlSlimmer {
         val navs = extractTagBlocks(slimmed, tagName = "nav", maxBlocks = 2, maxTotalChars = 1_400)
 
         // 先按常规头尾截断估算可见区域，再补充被截掉的关键表单/导航块
-        val prelimBody = truncateHeadAndTail(slimmed, effectiveMax, headRatio = 0.78)
+        val prelimBody = truncateHtmlPreservingMiddle(slimmed, effectiveMax)
         val missingSnippets = buildList {
             for (form in forms) {
                 if (form !in prelimBody) add(form)
@@ -77,14 +99,14 @@ object AiHtmlSlimmer {
                 append('\n')
             }
         }.trim()
-        val highlightedCap = (effectiveMax * 0.4).toInt().coerceAtLeast(300)
+        val highlightedCap = (effectiveMax * 0.4).toInt()
         val trimmedHighlight = if (highlighted.length > highlightedCap) {
             highlighted.take(highlightedCap)
         } else {
             highlighted
         }
-        val remainingBudget = (effectiveMax - trimmedHighlight.length - 32).coerceAtLeast(240)
-        val bodyPart = truncateHeadAndTail(slimmed, remainingBudget, headRatio = 0.78)
+        val remainingBudget = effectiveMax - trimmedHighlight.length - 32
+        val bodyPart = truncateHtmlPreservingMiddle(slimmed, remainingBudget)
         return "$trimmedHighlight\n<!-- 首页主体片段 -->\n$bodyPart"
     }
 
@@ -139,8 +161,15 @@ object AiHtmlSlimmer {
 
     /**
      * 瘦身单段抓取响应（自动识别 JSON / HTML / 纯文本）。
+     *
+     * 对超长 HTML 不再仅做头尾截断，而是优先按 [ruleHints] 与常见列表/正文容器锚点抓取中段真实 DOM，
+     * 同时保活头部、中段核心与尾部（分页），避免搜索卡片/目录/正文被整段省略。
      */
-    fun slimCapturedSource(raw: String, maxChars: Int = DEFAULT_MAX_SOURCE_CHARS): String {
+    fun slimCapturedSource(
+        raw: String,
+        maxChars: Int = DEFAULT_MAX_SOURCE_CHARS,
+        ruleHints: List<String> = emptyList(),
+    ): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
         val effectiveMax = maxChars.coerceAtLeast(200)
@@ -152,27 +181,92 @@ object AiHtmlSlimmer {
             }
         }
 
-        val cleaned = if (looksLikeHtml(trimmed)) {
-            slimHtml(trimmed)
-        } else {
-            collapseWhitespace(trimmed)
+        if (!looksLikeHtml(trimmed)) {
+            return truncateHeadAndTail(collapseWhitespace(trimmed), effectiveMax)
         }
-        return truncateHeadAndTail(cleaned, effectiveMax)
+
+        val cleaned = slimHtml(trimmed)
+        if (cleaned.length <= effectiveMax) return cleaned
+        // 播放器配置和前端 API 可能出现在 DOM 列表之外，给这些脚本保留独立的小段预算。
+        val scriptBudget = minOf(effectiveMax / 5, 6_000)
+        val scripts = extractTagBlocks(cleaned, "script", 3, scriptBudget)
+        val selection = truncateHtmlPreservingMiddle(cleaned, effectiveMax, ruleHints)
+        val missing = scripts.filterNot(selection::contains)
+        if (missing.isEmpty()) return selection
+        val evidence = "\n<!-- 播放器及接口脚本片段 -->\n" + missing.joinToString("\n")
+        return truncateHtmlPreservingMiddle(cleaned, effectiveMax - evidence.length, ruleHints) + evidence
     }
 
     /**
-     * 仅执行 HTML 去噪（去 `<script>` / `<style>` / `<svg>` / `<noscript>` / 注释 / base64 图片 / 多余空白），
-     * 保留 `<meta>`、标签名、`class`、`id`、`href`、`src` 等对书源规则关键的 DOM 信息。
+     * HTML 去噪，同时保留解析规则所需的 DOM 属性、结构化数据和播放器/请求脚本片段。
      */
     fun slimHtml(html: String): String {
         var result = html
         result = HTML_COMMENT_REGEX.replace(result, "")
-        result = SCRIPT_REGEX.replace(result, "")
+        var remainingScriptChars = 8_000
+        result = SCRIPT_REGEX.replace(result) { match ->
+            val script = match.value
+            val evidence = SCRIPT_DATA_REGEX.find(script)
+            if (evidence == null || remainingScriptChars < 200) {
+                ""
+            } else {
+                val cap = minOf(3_600, remainingScriptChars)
+                val snippet = if (script.length <= cap) script else {
+                    val start = (evidence.range.first - cap / 4).coerceIn(0, script.length - cap)
+                    val opening = script.substringBefore('>').take(minOf(160, cap / 4)) + ">"
+                    if (start == 0) script.take(cap - 30) + "\n/* 已省略 */</script>"
+                    else opening + "/* 已省略 */\n" + script.substring(start, (start + cap - opening.length - 40).coerceAtMost(script.length)) + "\n/* 已省略 */</script>"
+                }
+                remainingScriptChars -= snippet.length
+                snippet
+            }
+        }
         result = STYLE_REGEX.replace(result, "")
         result = SVG_REGEX.replace(result, "")
         result = NOSCRIPT_REGEX.replace(result, "")
+        result = LINK_TAG_REGEX.replace(result) { match ->
+            if (match.value.contains("canonical", ignoreCase = true) || match.value.contains("alternate", ignoreCase = true)) match.value else ""
+        }
         result = BASE64_DATA_URI_REGEX.replace(result, "data:base64,...[omitted]")
+        result = INLINE_STYLE_ATTR_REGEX.replace(result) { match ->
+            val styleBody = match.groupValues[1].ifEmpty { match.groupValues[2] }
+            if (styleBody.contains("url(", ignoreCase = true)) match.value else ""
+        }
         return collapseWhitespace(result)
+    }
+
+    /**
+     * 从已有书源规则中提取特征 token（如类名、ID、路径片段），用于引导 HTML 截断优先保留对应中段 DOM。
+     */
+    fun extractRuleHints(source: BookSource, capturedKey: String? = null): List<String> {
+        val search = listOf(source.searchRule.bookList, source.searchRule.name, source.searchRule.bookUrl, source.exploreRule.bookList)
+        val book = listOf(source.bookInfoRule.init, source.bookInfoRule.name, source.bookInfoRule.tocUrl)
+        val toc = listOf(source.tocRule.chapterList, source.tocRule.chapterName, source.tocRule.chapterUrl)
+        val content = listOf(source.contentRule.content, source.contentRule.nextContentUrl)
+        val review = listOf(source.reviewRule.reviewList)
+        val primary = when (capturedKey) {
+            AiCapturedSourceKeys.SEARCH -> search
+            AiCapturedSourceKeys.BOOK -> book
+            AiCapturedSourceKeys.TOC -> toc
+            AiCapturedSourceKeys.CONTENT -> content
+            AiCapturedSourceKeys.REVIEW -> review
+            else -> emptyList()
+        }
+        val rawFields = (primary + search + book + toc + content + review).filterNotNull()
+        val tokens = LinkedHashSet<String>()
+        for (field in rawFields) {
+            for (match in RULE_TOKEN_REGEX.findAll(field)) {
+                val token = match.value
+                val lower = token.lowercase()
+                if (lower in GENERIC_HTML_TOKENS) continue
+                // 优先收集含连字符/下划线或长度较长的辨识度 token（典型 CSS class/id/路由名）
+                if (token.contains('-') || token.contains('_') || token.length >= 6) {
+                    tokens.add(token)
+                    if (tokens.size >= 16) return tokens.toList()
+                }
+            }
+        }
+        return tokens.toList()
     }
 
     /**
@@ -181,19 +275,136 @@ object AiHtmlSlimmer {
     fun slimCapturedSources(
         sources: Map<String, String>,
         totalMaxChars: Int = DEFAULT_MAX_TOTAL_SOURCES_CHARS,
+        ruleHints: List<String> = emptyList(),
+        ruleHintsBySource: Map<String, List<String>> = emptyMap(),
     ): Map<String, String> {
         val nonEmpty = sources.entries
             .filter { it.value.isNotBlank() }
-        if (nonEmpty.isEmpty()) return emptyMap()
+        if (nonEmpty.isEmpty() || totalMaxChars <= 0) return emptyMap()
 
-        val perSourceBudget = (totalMaxChars / nonEmpty.size)
-            .coerceIn(2_500, 10_000)
+        // 每阶段保留基本样本，剩余预算优先给最后抓到的阶段（通常就是发生错误的页面）。
+        val baseBudget = minOf(6_000, totalMaxChars / nonEmpty.size)
+        val budgets = nonEmpty.associate { it.key to minOf(it.value.length, baseBudget) }.toMutableMap()
+        var remaining = totalMaxChars - budgets.values.sum()
+        for ((key, value) in nonEmpty.asReversed()) {
+            val extra = minOf(remaining, minOf(value.length, DEFAULT_MAX_SOURCE_CHARS) - budgets.getValue(key))
+            budgets[key] = budgets.getValue(key) + extra
+            remaining -= extra
+        }
 
         val result = LinkedHashMap<String, String>(nonEmpty.size)
         for ((key, value) in nonEmpty) {
-            result[key] = slimCapturedSource(value, perSourceBudget)
+            val budget = budgets.getValue(key)
+            if (budget > 0) {
+                result[key] = slimCapturedSource(value, budget, ruleHintsBySource[key] ?: ruleHints).take(budget)
+            }
         }
         return result
+    }
+
+    internal fun truncateHtmlPreservingMiddle(
+        html: String,
+        maxChars: Int,
+        ruleHints: List<String> = emptyList(),
+    ): String {
+        if (html.length <= maxChars) return html
+        if (maxChars < 500) return truncateHeadAndTail(html, maxChars, headRatio = 0.65)
+
+        val markerReserve = 120
+        val available = (maxChars - markerReserve).coerceAtLeast(300)
+        val headLen = (available * 0.22).toInt().coerceAtLeast(100)
+        val tailLen = (available * 0.20).toInt().coerceAtLeast(80)
+        val middleBudget = (available - headLen - tailLen).coerceAtLeast(120)
+
+        val middleStartBound = headLen
+        val middleEndBound = html.length - tailLen
+        if (middleEndBound <= middleStartBound + 64) {
+            return truncateHeadAndTail(html, maxChars)
+        }
+
+        // 在中段寻找最具信息量的起始位置：优先匹配书源规则里的 class/id token，再回退语义主容器或 <body> 中部
+        val anchorPos = findBestMiddleAnchor(html, middleStartBound, middleEndBound, ruleHints)
+        val rawStart = (anchorPos - (middleBudget / 4))
+            .coerceIn(middleStartBound, (middleEndBound - middleBudget).coerceAtLeast(middleStartBound))
+        val alignedStart = alignTagBoundaryBackward(html, rawStart, middleStartBound)
+        val sliceEnd = (alignedStart + middleBudget).coerceAtMost(middleEndBound)
+
+        val omittedBefore = alignedStart - middleStartBound
+        val omittedAfter = middleEndBound - sliceEnd
+
+        return buildString(maxChars + 32) {
+            append(html.substring(0, headLen))
+            if (omittedBefore > 0) {
+                append("\n... [已省略 ")
+                append(omittedBefore)
+                append(" 字符] ...\n")
+            }
+            append(html.substring(alignedStart, sliceEnd))
+            if (omittedAfter > 0) {
+                append("\n... [已省略 ")
+                append(omittedAfter)
+                append(" 字符] ...\n")
+            }
+            append(html.substring(middleEndBound))
+        }
+    }
+
+    private fun findBestMiddleAnchor(
+        html: String,
+        startBound: Int,
+        endBound: Int,
+        ruleHints: List<String>,
+    ): Int {
+        // 1. 优先命中书源规则中出现的具体类名/ID/特征词
+        val bodyStart = html.indexOf("<body", ignoreCase = true)
+        val searchStart = if (bodyStart in 0 until endBound) maxOf(startBound, bodyStart) else startBound
+        for (hint in ruleHints) {
+            val attribute = Regex("""\b(?:class|id)\s*=\s*["'][^"']*\b${Regex.escape(hint)}\b[^"']*["']""", RegexOption.IGNORE_CASE)
+            val match = attribute.find(html, searchStart)
+            if (match != null && match.range.first < endBound) return match.range.first
+        }
+        // 2. 次选：常见列表/卡片/正文语义容器标记
+        val semanticAnchors = listOf(
+            "search-result",
+            "book-list",
+            "chapter-list",
+            "video-list",
+            "videos-list",
+            "search-videos",
+            "rows-videos",
+            "episode-list",
+            "result-list",
+            "id=\"content\"",
+            "id='content'",
+            "id=\"main\"",
+            "id='main'",
+            "watch?v=",
+            "<main",
+            "<article",
+        )
+        for (marker in semanticAnchors) {
+            val idx = html.indexOf(marker, startIndex = searchStart, ignoreCase = true)
+            if (idx in searchStart until endBound) return idx
+        }
+        // 3. 兜底：从 <body> 之后的正文前中段（约 35% 处）采样，跳过顶部导航/弹窗
+        val bodyIdx = html.indexOf("<body", ignoreCase = true)
+        val effectiveStart = if (bodyIdx in 0 until endBound) {
+            maxOf(startBound, bodyIdx)
+        } else {
+            startBound
+        }
+        val span = (endBound - effectiveStart).coerceAtLeast(0)
+        return effectiveStart + (span * 0.35).toInt()
+    }
+
+    private fun alignTagBoundaryBackward(html: String, pos: Int, minBound: Int): Int {
+        val searchLimit = (pos - 160).coerceAtLeast(minBound)
+        var i = pos
+        while (i > searchLimit) {
+            if (html[i] == '<') return i
+            i--
+        }
+        return pos
     }
 
     /**

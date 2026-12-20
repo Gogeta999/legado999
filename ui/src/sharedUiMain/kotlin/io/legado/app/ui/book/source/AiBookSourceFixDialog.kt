@@ -49,6 +49,7 @@ import io.legado.app.help.coroutine.IoDispatcher
 import io.legado.app.ui.compose.component.AppDialogScaffold
 import io.legado.app.ui.compose.component.AppDialogSizes
 import io.legado.app.ui.compose.component.AppOutlinedButton
+import io.legado.app.ui.compose.component.AppSwitch
 import io.legado.app.ui.compose.component.AppTextButton
 import io.legado.app.ui.compose.component.AppTextField
 import io.legado.app.ui.compose.component.StrokeTextChip
@@ -67,6 +68,7 @@ import legado.ui.generated.resources.ai_api_preset_custom
 import legado.ui.generated.resources.ai_source_assist_title
 import legado.ui.generated.resources.ai_source_fix_apply
 import legado.ui.generated.resources.ai_source_fix_apply_and_redebug
+import legado.ui.generated.resources.ai_source_fix_auto_apply
 import legado.ui.generated.resources.ai_source_fix_cancel_request
 import legado.ui.generated.resources.ai_source_fix_chip_book_info
 import legado.ui.generated.resources.ai_source_fix_chip_content_ads
@@ -125,12 +127,11 @@ private sealed interface AiFixPhase {
 /**
  * 可复用书源单次 AI 修复与改动审阅对话框（供书源调试页与书源编辑页共用）。
  *
- * 交互流程（单次修复 + 人工看改动后应用）：
+ * 交互流程（调试模式可自动应用并复测，编辑模式审阅后回填）：
  * 1. 未配置 AI API Key 时内联提示，并可直接打开 [AiApiConfigDialog] 填写，不丢失当前调试/编辑会话。
  * 2. 输入阶段展示本次发送给 AI 的上下文摘要（书源名/URL；调试模式下附带日志行数与已抓包阶段）、
  *    快捷问题标签与可选补充说明，点击「开始 AI 修复」发起单次请求（支持取消）。
- * 3. 审阅阶段展示 AI 诊断说明与逐字段前后对比（新增/修改/清空着色标识），由用户人工确认后
- *    决定「取消」「应用改动」或（调试页）「应用并重新调试」。
+ * 3. 调试模式默认自动应用同一书源的有效补丁并重新调试。关闭开关或书源地址变更时，展示逐字段差异由用户确认。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -150,6 +151,7 @@ fun AiBookSourceFixDialog(
     var config by remember { mutableStateOf(AiConfigStore.load()) }
     var showApiConfig by remember { mutableStateOf(false) }
     var instruction by remember { mutableStateOf("") }
+    var autoApply by remember { mutableStateOf(mode == AiBookSourceFixMode.DEBUG_FIX && onApplyAndRedebug != null) }
     var phase by remember { mutableStateOf<AiFixPhase>(AiFixPhase.Input) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var requestRunId by remember { mutableLongStateOf(0L) }
@@ -198,6 +200,7 @@ fun AiBookSourceFixDialog(
             val runId = ++requestRunId
             activeJob?.cancel()
             phase = AiFixPhase.Loading
+            val applyAfterRepair = autoApply
             val request = AiBookSourceFixRequest(
                 bookSource = bookSource,
                 mode = mode,
@@ -213,6 +216,12 @@ fun AiBookSourceFixDialog(
                     if (requestRunId == runId) {
                         result.onSuccess { fixResult ->
                             phase = AiFixPhase.Review(fixResult)
+                            // 同一书源可以自动保存和复测；变更书源主键时仍展示 Diff，避免覆盖另一个源。
+                            if (applyAfterRepair && fixResult.hasChanges &&
+                                fixResult.patchedSource.bookSourceUrl == bookSource.bookSourceUrl
+                            ) {
+                                onApplyAndRedebug?.invoke(fixResult.patchedSource)
+                            }
                         }.onFailure { err ->
                             val msg = err.message?.takeIf { it.isNotBlank() } ?: fallbackError
                             phase = AiFixPhase.Error(msg)
@@ -360,6 +369,8 @@ fun AiBookSourceFixDialog(
                     capturedSources = capturedSources,
                     instruction = instruction,
                     onInstructionChange = { instruction = it },
+                    autoApply = autoApply.takeIf { mode == AiBookSourceFixMode.DEBUG_FIX && onApplyAndRedebug != null },
+                    onAutoApplyChange = { autoApply = it },
                     onOpenConfig = { showApiConfig = true },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -419,6 +430,8 @@ private fun InputPhaseContent(
     capturedSources: Map<String, String>,
     instruction: String,
     onInstructionChange: (String) -> Unit,
+    autoApply: Boolean?,
+    onAutoApplyChange: (Boolean) -> Unit,
     onOpenConfig: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -448,6 +461,21 @@ private fun InputPhaseContent(
             debugLogs = debugLogs,
             capturedSources = capturedSources,
         )
+
+        if (autoApply != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.ai_source_fix_auto_apply),
+                    color = colors.primaryText,
+                    modifier = Modifier.weight(1f),
+                    fontSize = 14.sp,
+                )
+                AppSwitch(checked = autoApply, onCheckedChange = onAutoApplyChange)
+            }
+        }
 
         AppTextField(
             value = instruction,

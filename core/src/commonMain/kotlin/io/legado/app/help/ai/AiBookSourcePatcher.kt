@@ -259,7 +259,7 @@ object AiBookSourcePatcher {
                 }
                 "bookSourceGroup" -> patched.bookSourceGroup = elementToNullableRuleString(value)
                 "bookSourceType" -> {
-                    val intVal = elementToIntOrNull(value)
+                    val intVal = (value as? JsonPrimitive)?.contentOrNull?.let { AiBookSourceGenerator.parseSourceType(it) }
                     if (intVal != null && intVal in 0..5) {
                         patched.bookSourceType = intVal
                     } else {

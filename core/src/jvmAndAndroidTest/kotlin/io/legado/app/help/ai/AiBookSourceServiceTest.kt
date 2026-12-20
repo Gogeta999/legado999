@@ -1,5 +1,6 @@
 package io.legado.app.help.ai
 
+import io.legado.app.constant.BookSourceType
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.rule.SearchRule
 import kotlinx.coroutines.CancellationException
@@ -93,6 +94,32 @@ class AiBookSourceServiceTest {
         assertFalse(result.hasChanges)
         assertTrue(result.diffs.isEmpty())
         assertEquals("规则正常，无需改动", result.summary)
+    }
+
+    @Test
+    fun `视频修复包含类型和登录能力并补充漏掉的书源类型`() = runBlocking {
+        var payload = ""
+        val client = OpenAiCompatClient { _, _, body, _ ->
+            payload = body
+            AiHttpResponse(
+                code = 200,
+                body = """{"choices":[{"message":{"content":"{\"summary\":\"视频源登录修复\",\"patch\":{\"loginUrl\":\"/login\",\"loginCheckJs\":\"result;\",\"enabledCookieJar\":true,\"ruleContent\":{\"content\":\"@css:video@src\"}}}"}}]}""",
+            )
+        }
+        val service = AiBookSourceService(client = client, configLoader = { testConfig })
+        val request = AiBookSourceFixRequest(
+            bookSource = BookSource(bookSourceUrl = "https://video.example.com", bookSourceName = "测试源"),
+            mode = AiBookSourceFixMode.DEBUG_FIX,
+            capturedSources = mapOf(AiCapturedSourceKeys.SEARCH to "<div class='search-videos'><a href='/watch/1'>影片</a></div>"),
+        )
+        val result = service.fixBookSource(request).getOrThrow()
+        assertTrue(payload.contains("实际类型可能为 视频 (4)"))
+        assertTrue(payload.contains("source.getLoginInfoMap()"))
+        assertTrue(payload.contains("java.startBrowserAwait"))
+        assertEquals(BookSourceType.video, result.patchedSource.bookSourceType)
+        assertEquals("/login", result.patchedSource.loginUrl)
+        assertEquals("result;", result.patchedSource.loginCheckJs)
+        assertTrue(result.diffs.any { it.fieldPath == "bookSourceType" })
     }
 
     @Test

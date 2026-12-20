@@ -1883,6 +1883,7 @@
     <string name="ai_source_fix_diff_empty">(empty)</string>
     <string name="ai_source_fix_apply">Apply</string>
     <string name="ai_source_fix_apply_and_redebug">Apply &amp; Re-debug</string>
+    <string name="ai_source_fix_auto_apply">Apply automatically and re-debug</string>
     <string name="ai_source_fix_applied_debug">Applied AI fix and saved source</string>
     <string name="ai_source_fix_applied_redebug">Applied AI fix, re-debugging…</string>
     <string name="ai_source_fix_applied_edit">Applied to editor form—review and save when ready</string>

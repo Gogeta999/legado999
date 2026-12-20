@@ -168,7 +168,7 @@ class BookSourceDebugScreenModel(
      *
      * 落库语义对齐 `BookSourceEditViewModelShared.save`：
      * - 校验书源名称与 URL 非空；
-     * - `bookSourceUrl` 变更时清理旧源记录及缓存，未变更时删除旧行并刷新配置；
+     * - `bookSourceUrl` 变更时校验目标源是否已存在，未变更时直接保存并刷新配置；
      * - 插入新书源并失效短时封面/源缓存，更新 `exploreUrl` / `jsLib` 相关缓存；
      * - [redebug] 为 true 时在主线程用上次调试关键字立即发起新一轮调试。
      */
@@ -195,6 +195,12 @@ class BookSourceDebugScreenModel(
                     val saved = updated.copy(lastUpdateTime = systemCurrentTimeMillis())
                     val oldSource = synchronized(stateLock) { bookSource }
                     val appDb = AppDbProviders.get()
+                    val changesKey = oldSource != null && oldSource.bookSourceUrl != saved.bookSourceUrl
+                    if (changesKey && appDb.bookSourceDao.getBookSource(saved.bookSourceUrl) != null) {
+                        throw IllegalArgumentException("目标书源地址已存在，请先核对后再修改书源地址")
+                    }
+                    // 先保存候选源，失败时保留原来的书源。相同主键无需先删除再插入。
+                    appDb.bookSourceDao.insert(saved)
                     if (oldSource != null) {
                         if (oldSource.exploreUrl != saved.exploreUrl) {
                             oldSource.clearExploreKindsCache()
@@ -205,11 +211,9 @@ class BookSourceDebugScreenModel(
                         if (oldSource.bookSourceUrl != saved.bookSourceUrl) {
                             SourceHelp.deleteBookSource(oldSource.bookSourceUrl)
                         } else {
-                            appDb.bookSourceDao.delete(oldSource)
                             SourceConfig.removeSource(oldSource.bookSourceUrl)
                         }
                     }
-                    appDb.bookSourceDao.insert(saved)
                     SourceHelp.evict(saved.bookSourceUrl)
                     synchronized(stateLock) {
                         bookSource = saved

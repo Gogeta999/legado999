@@ -33,6 +33,58 @@ class AiBookSourceGeneratorTest {
     }
 
     @Test
+    fun `默认文本类型可根据视频列表结构修正且保留小说类型`() {
+        assertEquals(BookSourceType.video, AiBookSourceGenerator.resolveSourceType(
+            BookSourceType.default,
+            "<div class='home-rows-videos-div'><a class='search-videos' href='/watch/1'>影片</a></div>",
+            "https://example.com", "",
+        ))
+        assertEquals(BookSourceType.default, AiBookSourceGenerator.resolveSourceType(
+            BookSourceType.default, "<meta property='og:novel:book_name'><video src='/trailer.mp4'>",
+            "https://example.com", "",
+        ))
+        assertEquals(BookSourceType.video, AiBookSourceGenerator.parseSourceType("video"))
+    }
+
+    @Test
+    fun `识别视频类型后全阶段使用视频语义且接受实际播放地址`() = runBlocking {
+        val replies = ArrayDeque(listOf(
+            """{"bookSourceName":"影视","bookSourceUrl":"https://video.example.com","bookSourceType":0,"searchUrl":"","fallbackBookUrl":"/vod/7","loginUrl":"/login","loginCheckJs":"result;"}""",
+            """{"summary":"ok","patch":{"ruleBookInfo":{"name":"h1@text"}}}""",
+            """{"summary":"ok","patch":{"ruleToc":{"chapterList":".episode-list a","chapterName":"text","chapterUrl":"href"}}}""",
+            """{"summary":"ok","patch":{"ruleContent":{"content":"@css:video@src"}}}""",
+        ))
+        val prompts = mutableListOf<String>()
+        val client = OpenAiCompatClient { _, _, body, _ ->
+            prompts.add(body)
+            aiJsonResponse(replies.removeFirst())
+        }
+        val fetcher = object : AiSitePageFetcher {
+            override suspend fun fetchPage(url: String, source: BookSource, key: String?, page: Int?) =
+                AiFetchedPage(finalUrl = url, body = "<div class='search-videos'><a href='/vod/7'>影片</a></div><video src='https://cdn.example.com/ep.m3u8'></video>")
+        }
+        val verifier = object : AiBookSourceRuleVerifier {
+            override suspend fun verifySearch(source: BookSource, keyword: String) = emptyList<SearchBook>()
+            override suspend fun verifyBookInfo(source: BookSource, book: Book): Book {
+                assertEquals(BookSourceType.video, source.bookSourceType)
+                assertEquals("/login", source.loginUrl)
+                assertEquals("result;", source.loginCheckJs)
+                return book.copy(name = "影片", tocUrl = book.bookUrl)
+            }
+            override suspend fun verifyToc(source: BookSource, book: Book) = listOf(
+                BookChapter(title = "第1集", url = "/watch/7/1", bookUrl = book.bookUrl),
+            )
+            override suspend fun verifyContent(source: BookSource, book: Book, chapter: BookChapter) =
+                "https://cdn.example.com/ep.m3u8"
+        }
+        val result = AiBookSourceGenerator(client, fetcher, verifier, configLoader = { testConfig })
+            .generate(AiBookSourceGenerateRequest("https://video.example.com")).getOrThrow()
+        assertEquals(BookSourceType.video, result.source.bookSourceType)
+        assertTrue(result.hasVerifiedContent)
+        assertTrue(prompts.drop(1).all { it.contains("当前书源类型 视频 (4)") })
+    }
+
+    @Test
     fun `5阶段完整成功链路验证进度回调与详情页HTML复用`() = runBlocking {
         val fetchedUrls = mutableListOf<String>()
         val progressHistory = mutableListOf<List<AiGenerateStageState>>()
@@ -46,6 +98,10 @@ class AiBookSourceGeneratorTest {
                   "bookSourceUrl": "https://novel.example.com",
                   "bookSourceType": 0,
                   "header": "{\"User-Agent\":\"LegadoTest\"}",
+                  "enabledCookieJar": true,
+                  "loginUrl": "/login",
+                  "loginUi": [{"name":"username","type":"text"}],
+                  "loginCheckJs": "result;",
                   "searchUrl": "/search?q={{key}}&page={{page}}",
                   "exploreUrl": "玄幻::/xuanhuan/{{page}}.html",
                   "suggestedKeyword": "凡人",
@@ -218,6 +274,9 @@ class AiBookSourceGeneratorTest {
         ).getOrThrow()
 
         assertEquals(5, result.passedStageCount)
+        assertEquals("/login", result.source.loginUrl)
+        assertEquals("result;", result.source.loginCheckJs)
+        assertTrue(result.source.loginUi.orEmpty().contains("username"))
         assertEquals(5, result.totalStageCount)
         assertTrue(result.hasVerifiedContent)
         assertFalse(result.hasWarnings)

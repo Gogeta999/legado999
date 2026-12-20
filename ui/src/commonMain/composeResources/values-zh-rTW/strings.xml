@@ -1209,6 +1209,7 @@
     <string name="ai_source_fix_diff_empty">（空）</string>
     <string name="ai_source_fix_apply">套用改動</string>
     <string name="ai_source_fix_apply_and_redebug">套用並重新除錯</string>
+    <string name="ai_source_fix_auto_apply">自動套用改動並重新除錯</string>
     <string name="ai_source_fix_applied_debug">已套用 AI 修復並儲存書源</string>
     <string name="ai_source_fix_applied_redebug">已套用 AI 修復，正在重新除錯…</string>
     <string name="ai_source_fix_applied_edit">已回填到編輯表單，請檢查後點擊儲存</string>

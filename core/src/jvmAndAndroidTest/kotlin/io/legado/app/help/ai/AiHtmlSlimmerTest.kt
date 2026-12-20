@@ -1,6 +1,8 @@
 package io.legado.app.help.ai
 
 import io.legado.app.utils.parseToJsonElementLenient
+import io.legado.app.data.entities.BookSource
+import io.legado.app.data.entities.rule.SearchRule
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -94,6 +96,39 @@ class AiHtmlSlimmerTest {
 
         assertEquals(setOf(AiCapturedSourceKeys.SEARCH, AiCapturedSourceKeys.CONTENT), result.keys)
         assertTrue(result.values.sumOf { it.length } <= 8_500)
+    }
+
+    @Test
+    fun `长视频搜索页保留中间卡片和播放器接口证据`() {
+        val source = BookSource().apply {
+            searchRule = SearchRule(bookList = "@css:.home-rows-videos-div .search-videos")
+        }
+        val html = "<html><head><title>影视站</title></head><body>" +
+            "<nav>" + "navigation filler ".repeat(3_500) + "</nav>" +
+            "<script>const player = {url: 'https://cdn.example.com/show.m3u8'};</script>" +
+            "<div class='home-rows-videos-div'><a class='search-videos' href='/watch/7'>真实影片</a></div>" +
+            "<aside>" + "other filler ".repeat(3_500) + "</aside>" +
+            "<a href='/search?page=2'>下一页</a></body></html>"
+        val result = AiHtmlSlimmer.slimCapturedSource(
+            html, maxChars = 8_000,
+            ruleHints = AiHtmlSlimmer.extractRuleHints(source, AiCapturedSourceKeys.SEARCH),
+        )
+        assertTrue(result.length <= 8_000)
+        assertTrue(result.contains("href='/watch/7'"))
+        assertTrue(result.contains("真实影片"))
+        assertTrue(result.contains("show.m3u8"))
+        assertTrue(result.contains("下一页"))
+    }
+
+    @Test
+    fun `预算优先分配给最后抓到的大页面`() {
+        val longPage = "<html><body>" + "<p>sample</p>".repeat(9_000) + "</body></html>"
+        val result = AiHtmlSlimmer.slimCapturedSources(
+            linkedMapOf(AiCapturedSourceKeys.SEARCH to "<html>ok</html>", AiCapturedSourceKeys.CONTENT to longPage),
+            totalMaxChars = 48_000,
+        )
+        assertTrue(result.getValue(AiCapturedSourceKeys.CONTENT).length > 30_000)
+        assertTrue(result.values.sumOf { it.length } <= 48_000)
     }
 
     @Test

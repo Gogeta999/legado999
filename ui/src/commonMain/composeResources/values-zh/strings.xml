@@ -1949,6 +1949,7 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="ai_source_fix_diff_empty">（空）</string>
     <string name="ai_source_fix_apply">应用改动</string>
     <string name="ai_source_fix_apply_and_redebug">应用并重新调试</string>
+    <string name="ai_source_fix_auto_apply">自动应用改动并重新调试</string>
     <string name="ai_source_fix_applied_debug">已应用 AI 修复并保存书源</string>
     <string name="ai_source_fix_applied_redebug">已应用 AI 修复，正在重新调试…</string>
     <string name="ai_source_fix_applied_edit">已回填到编辑表单，请检查后点击保存</string>
