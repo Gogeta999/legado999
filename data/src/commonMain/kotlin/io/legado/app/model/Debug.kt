@@ -492,7 +492,7 @@ object Debug {
                 logFor(requestId, debugSource, showTime = false)
                 val toc = chapters.filter { !(it.isVolume && it.url.startsWith(it.title)) }
                 if (toc.isEmpty()) {
-                    logFor(requestId, debugSource, "≡没有正文章节")
+                    logFor(requestId, debugSource, "≡没有正文章节", state = -1)
                     return@onSuccess
                 }
                 val nextChapterUrl = toc.getOrNull(1)?.url ?: toc.first().url
@@ -518,6 +518,10 @@ object Debug {
         val content = Coroutine.async(scope, start = CoroutineStart.LAZY) {
             getContentAwait(bookSource, book, bookChapter, nextChapterUrl, false)
         }.onSuccess {
+            if (it.isBlank()) {
+                logFor(requestId, debugSource, "≡未获取到正文内容", state = -1)
+                return@onSuccess
+            }
             logFor(requestId, debugSource, "︽正文页解析完成")
             logFor(requestId, debugSource, showTime = false)
             reviewDebug(scope, bookSource, book, bookChapter, requestId)

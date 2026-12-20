@@ -68,6 +68,7 @@ data class AiBookSourceFixResult(
     val warnings: List<String> = emptyList(),
     val latencyMs: Long = 0L,
     val rawResponse: String = "",
+    val verification: AiVerificationStatus? = null,
 ) {
     val hasChanges: Boolean get() = diffs.isNotEmpty()
 }
@@ -86,8 +87,70 @@ class AiBookSourceService(
         client = client,
         configLoader = configLoader,
     ),
-    private val loginPageFetcher: suspend (String) -> AiFetchedPage = ::fetchPublicLoginPage,
+    private val loginPageFetcher: suspend (String) -> AiFetchedPage = ::fetchPublicSourcePage,
 ) {
+    private val assistant = AiSourceAssistant(client, loginPageFetcher)
+
+    /** 在未落库的书源副本上迭代修复，最终 Diff 始终对比用户启动时的原始书源。 */
+    suspend fun repairAndVerify(
+        request: AiBookSourceFixRequest,
+        config: AiApiConfig = configLoader(),
+        verify: suspend (BookSource) -> AiSourceVerification,
+        onProgress: suspend (round: Int, verifying: Boolean) -> Unit = { _, _ -> },
+    ): Result<AiBookSourceFixResult> {
+        var current = request
+        var previous: AiBookSourceFixResult? = null
+        var elapsed = 0L
+        val seen = mutableSetOf(AiBookSourcePatcher.serializeSourceForPrompt(request.bookSource))
+        for (round in 1..3) {
+            onProgress(round, false)
+            val attempt = fixBookSource(current, config)
+            val repaired = attempt.getOrElse { error ->
+                val last = previous ?: return Result.failure(error)
+                return Result.success(last.copy(warnings = last.warnings + "第 $round 轮 AI 修复失败：${error.message.orEmpty()}"))
+            }
+            elapsed += repaired.latencyMs
+            val candidate = repaired.patchedSource
+            var merged = repaired.copy(
+                originalSource = request.bookSource,
+                diffs = AiBookSourceDiff.diff(request.bookSource, candidate),
+                latencyMs = elapsed,
+                warnings = previous?.warnings.orEmpty() + repaired.warnings,
+            )
+            if (!repaired.hasChanges || !seen.add(AiBookSourcePatcher.serializeSourceForPrompt(candidate))) {
+                return Result.success(merged.copy(
+                    verification = previous?.verification,
+                    warnings = if (round > 1) merged.warnings + "AI 未提出新的有效改动，停止重复修复。" else merged.warnings,
+                ))
+            }
+            if (candidate.bookSourceUrl != request.bookSource.bookSourceUrl) {
+                return Result.success(merged.copy(warnings = merged.warnings + "书源地址发生变化，请核对后应用。"))
+            }
+            onProgress(round, true)
+            val verification = try {
+                verify(candidate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                AiSourceVerification(AiVerificationStatus.UNAVAILABLE)
+            }
+            merged = merged.copy(verification = verification.status)
+            if (verification.status == AiVerificationStatus.PASSED) {
+                return Result.success(merged.copy(summary = merged.summary + "\n第 $round 轮调试链路已通过。"))
+            }
+            previous = merged
+            if (verification.status == AiVerificationStatus.UNAVAILABLE || round == 3) {
+                return Result.success(merged.copy(warnings = merged.warnings + if (round == 3) "已完成 3 轮修复，当前调试仍未确认通过。" else "未能完成自动验证，请结合实际网站交互继续调试。"))
+            }
+            current = request.copy(
+                bookSource = candidate,
+                userInstruction = request.userInstruction + "\n第 $round 轮候选规则调试未通过。请根据本轮真实日志与响应继续修复，并保留用户原来的功能要求。",
+                debugLogs = verification.logs,
+                capturedSources = verification.capturedSources,
+            )
+        }
+        error("Unreachable")
+    }
 
     suspend fun testConnection(config: AiApiConfig = configLoader()): AiConnectionTestResult {
         return client.testConnection(config)
@@ -134,11 +197,11 @@ class AiBookSourceService(
                 ""
             }
             val messages = buildMessages(request, loginEvidence)
-            val completion = client.chatCompletions(
+            val completion = assistant.complete(
                 config = effectiveConfig,
+                siteUrl = request.bookSource.bookSourceUrl,
                 messages = messages,
                 temperature = REPAIR_TEMPERATURE,
-                maxTokens = null,
             )
             val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
             val detectedType = detectSourceType(request)
@@ -196,7 +259,7 @@ class AiBookSourceService(
         val sb = StringBuilder()
         when (request.mode) {
             AiBookSourceFixMode.DEBUG_FIX -> {
-                sb.appendLine("【任务模式】书源调试修复（请结合调试日志与抓包响应定位规则失败根因并给出最小必要修改）")
+                sb.appendLine("【任务模式】书源调试修复（结合调试日志与抓包响应定位失败根因，并根据用户需求完整调整相关规则）")
             }
             AiBookSourceFixMode.EDIT_ASSIST -> {
                 sb.appendLine("【任务模式】书源编辑辅助（请检查当前书源规则并按用户需求优化或修复）")

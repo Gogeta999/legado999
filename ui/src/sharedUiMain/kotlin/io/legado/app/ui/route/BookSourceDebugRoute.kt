@@ -287,13 +287,14 @@ fun BookSourceDebugRoute(
         HelpDialog("debugHelp") { showHelp = false }
     }
 
-    // AI 书源修复对话框（单次修复 + 人工看改动后应用）
+    // AI 书源修复对话框（使用实际调试链路复测候选书源）。
     aiFixSnapshot?.let { snapshot ->
         AiBookSourceFixDialog(
             bookSource = snapshot.bookSource,
             mode = AiBookSourceFixMode.DEBUG_FIX,
             debugLogs = snapshot.logs,
             capturedSources = snapshot.capturedSources,
+            verifyCandidate = screenModel::verifyAiCandidate,
             applying = applyingAiFix,
             onApply = { patched ->
                 if (applyingAiFix) return@AiBookSourceFixDialog

@@ -242,6 +242,7 @@ class AiBookSourceGenerator(
     private val ruleVerifier: AiBookSourceRuleVerifier = LegadoBookSourceRuleVerifier,
     private val configLoader: () -> AiApiConfig = { AiConfigStore.load() },
 ) {
+    private val assistant = AiSourceAssistant(client)
 
     private data class HomeAnalysisOutput(
         val bookSourceName: String,
@@ -410,8 +411,9 @@ class AiBookSourceGenerator(
         emitStage(AiGenerateStage.HOME_ANALYSIS, AiStageStatus.RUNNING, "正在分析首页并识别搜索入口...")
 
         val homeAnalysis = try {
-            val completion = client.chatCompletions(
+            val completion = assistant.complete(
                 config = effectiveConfig,
+                siteUrl = resolvedHomeUrl,
                 messages = listOf(
                     AiChatMessage("system", GENERATOR_SYSTEM_PROMPT),
                     AiChatMessage(
@@ -427,7 +429,6 @@ class AiBookSourceGenerator(
                     ),
                 ),
                 temperature = GENERATE_TEMPERATURE,
-                maxTokens = null,
             )
             parseHomeAnalysisResponse(
                 rawContent = completion.content,
@@ -580,8 +581,9 @@ class AiBookSourceGenerator(
                 }
 
                 val trialOutcome = try {
-                    val completion = client.chatCompletions(
+                    val completion = assistant.complete(
                         config = effectiveConfig,
+                        siteUrl = resolvedHomeUrl,
                         messages = listOf(
                             AiChatMessage("system", GENERATOR_SYSTEM_PROMPT),
                             AiChatMessage(
@@ -599,7 +601,6 @@ class AiBookSourceGenerator(
                             ),
                         ),
                         temperature = GENERATE_TEMPERATURE,
-                        maxTokens = null,
                     )
                     val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                     val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleSearch", SEARCH_RULE_KEYS)
@@ -748,8 +749,9 @@ class AiBookSourceGenerator(
             emitStage(AiGenerateStage.BOOK_INFO_RULE, AiStageStatus.RUNNING, statusMsg)
 
             val trialOutcome = try {
-                val completion = client.chatCompletions(
+                val completion = assistant.complete(
                     config = effectiveConfig,
+                    siteUrl = resolvedHomeUrl,
                     messages = listOf(
                         AiChatMessage("system", GENERATOR_SYSTEM_PROMPT),
                         AiChatMessage(
@@ -765,7 +767,6 @@ class AiBookSourceGenerator(
                         ),
                     ),
                     temperature = GENERATE_TEMPERATURE,
-                    maxTokens = null,
                 )
                 val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                 val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleBookInfo", BOOK_INFO_RULE_KEYS)
@@ -932,8 +933,9 @@ class AiBookSourceGenerator(
             emitStage(AiGenerateStage.TOC_RULE, AiStageStatus.RUNNING, statusMsg)
 
             val trialOutcome = try {
-                val completion = client.chatCompletions(
+                val completion = assistant.complete(
                     config = effectiveConfig,
+                    siteUrl = resolvedHomeUrl,
                     messages = listOf(
                         AiChatMessage("system", GENERATOR_SYSTEM_PROMPT),
                         AiChatMessage(
@@ -949,7 +951,6 @@ class AiBookSourceGenerator(
                         ),
                     ),
                     temperature = GENERATE_TEMPERATURE,
-                    maxTokens = null,
                 )
                 val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                 val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleToc", TOC_RULE_KEYS)
@@ -1095,8 +1096,9 @@ class AiBookSourceGenerator(
             emitStage(AiGenerateStage.CONTENT_RULE, AiStageStatus.RUNNING, statusMsg)
 
             val trialOutcome = try {
-                val completion = client.chatCompletions(
+                val completion = assistant.complete(
                     config = effectiveConfig,
+                    siteUrl = resolvedHomeUrl,
                     messages = listOf(
                         AiChatMessage("system", GENERATOR_SYSTEM_PROMPT),
                         AiChatMessage(
@@ -1112,7 +1114,6 @@ class AiBookSourceGenerator(
                         ),
                     ),
                     temperature = GENERATE_TEMPERATURE,
-                    maxTokens = null,
                 )
                 val parsed = AiBookSourcePatcher.parseAiResponse(completion.content)
                 val normalizedPatch = normalizeStagePatch(parsed.patch, "ruleContent", CONTENT_RULE_KEYS)
@@ -1462,7 +1463,7 @@ class AiBookSourceGenerator(
         appendLine("3. `suggestedKeyword` 优先从首页真实展示的热门书名中取 2~6 字，以提高搜索命中率；`fallbackBookUrl` 优先填首页中真实存在的单本书籍详情页链接（若目标网址本身就是书籍详情页，可直接填该网址）。")
         appendLine("4. 若首页明确无搜索框/搜索接口，`searchUrl` 留空字符串 `\"\"`。")
         appendLine("5. 必须根据站点主要内容填写 `bookSourceType` 整数（0文本、1音频、2图片/漫画、3文件、4视频、5RSS）。播放器、影片/剧集卡片和视频目录应判断为视频 4；有声书、音乐为 1；漫画为 2。")
-        appendLine("6. 首页阶段即可根据实际站点生成 `enabledCookieJar`、`loginUrl`、`loginUi`、`loginCheckJs`、`jsLib`、`concurrentRate`、`bookUrlPattern` 等顶层配置。后续阶段会实际复用这些字段。")
+        appendLine("6. 首页阶段即可根据实际站点和用户需求填写任意支持的书源功能字段，包括 `ruleExplore`、`exploreScreen`、`exploreStyle`、登录、JS 库和全部解析规则。后续各阶段会实际复用并继续验证这些字段。")
         appendLine("7. 仅返回一个合法 JSON 对象，包含 `bookSourceName`、`bookSourceUrl`、`bookSourceType`（按实际站点选择的整数）、`header`、`searchUrl`、`exploreUrl`、`suggestedKeyword`、`fallbackBookUrl`、`summary`，并可增加所需的请求和登录字段。")
         appendLine()
         appendLine("【首页源码片段】")
@@ -1615,9 +1616,8 @@ class AiBookSourceGenerator(
         const val DEFAULT_TEST_KEYWORD: String = "凡人"
         private const val GENERATE_TEMPERATURE: Double = 0.2
         private const val DEFAULT_STAGE_HTML_CHARS: Int = 30_000
-        private val HOME_REQUEST_KEYS = setOf(
-            "enabledCookieJar", "loginUrl", "loginUi", "loginCheckJs", "jsLib", "concurrentRate",
-            "bookUrlPattern", "coverDecodeJs",
+        private val HOME_REQUEST_KEYS = AiBookSourcePatcher.KNOWN_TOP_KEYS - setOf(
+            "bookSourceName", "bookSourceUrl", "bookSourceType", "header", "searchUrl", "exploreUrl",
         )
 
         private val MEDIA_URL_REGEX = Regex(

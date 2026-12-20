@@ -104,6 +104,8 @@ class AiBookSourceGeneratorTest {
                   "loginCheckJs": "result;",
                   "searchUrl": "/search?q={{key}}&page={{page}}",
                   "exploreUrl": "玄幻::/xuanhuan/{{page}}.html",
+                  "exploreStyle": 2,
+                  "ruleExplore": {"bookList":".featured", "name":"h3@text"},
                   "suggestedKeyword": "凡人",
                   "fallbackBookUrl": "/book/1001/",
                   "summary": "经典笔趣阁结构小说站，支持 GET 搜索"
@@ -292,6 +294,8 @@ class AiBookSourceGeneratorTest {
         assertEquals("https://novel.example.com", result.source.bookSourceUrl)
         assertEquals("/search?q={{key}}&page={{page}}", result.source.searchUrl)
         assertEquals("玄幻::/xuanhuan/{{page}}.html", result.source.exploreUrl)
+        assertEquals(2, result.source.exploreStyle)
+        assertEquals(".featured", result.source.exploreRule.bookList)
         assertEquals("凡人", result.source.searchRule.checkKeyWord)
         assertEquals("id.chapter-content@html", result.source.contentRule.content)
         assertEquals("##请记住本书首发域名.*##", result.source.contentRule.replaceRegex)

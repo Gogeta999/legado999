@@ -1,5 +1,6 @@
 package io.legado.app.help.ai
 
+import io.legado.app.constant.AppConst
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.http.KmpHttpClientBuilder
 import io.legado.app.help.http.newCallResponse
@@ -10,25 +11,40 @@ import org.jsoup.Jsoup
 import kotlin.time.Duration.Companion.seconds
 
 private val loginTerms = Regex("登录|登入|登錄|登陆|登陸|log[-_ ]?in|sign[-_ ]?in", RegexOption.IGNORE_CASE)
-private val credentialQuery = Regex("[?&](?:token|access_token|session|sessionid|code|password|key|api_key)=", RegexOption.IGNORE_CASE)
+private val credentialQuery = Regex("[?&](?:token|access_token|session|sessionid|code|password|api_key)=", RegexOption.IGNORE_CASE)
 
 internal fun isLoginRepairRequest(instruction: String): Boolean =
     loginTerms.containsMatchIn(instruction)
 
 /** 公共页面 GET，不读取书源已保存的登录头、Cookie、密码或执行书源脚本。 */
-internal suspend fun fetchPublicLoginPage(pageUrl: String): AiFetchedPage {
+internal suspend fun fetchPublicSourcePage(pageUrl: String): AiFetchedPage {
     val response = KmpHttpClientBuilder()
         .readTimeout(10.seconds)
         .callTimeout(10.seconds)
         .build()
         .newCallResponse {
             url(pageUrl)
+            header("User-Agent", AppConst.DEFAULT_USER_AGENT)
             get()
         }
     return try {
         AiFetchedPage(response.request.url.toString(), response.body.text(), response.code)
     } finally {
         response.close()
+    }
+}
+
+internal fun resolvePublicSourceUrl(baseUrl: String, value: String): String? {
+    if (!baseUrl.isAbsUrl()) return null
+    val raw = value.trim().substringBefore('#')
+    if (raw.isBlank() || raw.any { it.isWhitespace() || it in "{}<>\"'()," } ||
+        credentialQuery.containsMatchIn(raw) ||
+        raw.startsWith("@js:", true) || !raw.isAbsUrl() && ':' in raw.substringBefore('/')) return null
+    val url = AiBookSourceGenerator.resolveAbsoluteUrl(baseUrl, raw)
+    val urlOrigin = AiBookSourceGenerator.extractOriginUrl(url)
+    return url.takeIf {
+        it.isAbsUrl() && '@' !in urlOrigin &&
+            urlOrigin.equals(AiBookSourceGenerator.extractOriginUrl(baseUrl), true)
     }
 }
 
@@ -43,19 +59,6 @@ internal suspend fun collectLoginEvidence(
     val homeUrl = "$origin/"
     val evidence = mutableListOf<String>()
     val visited = mutableSetOf<String>()
-
-    fun literalSameOriginUrl(baseUrl: String, value: String): String? {
-        val raw = value.trim().substringBefore('#')
-        if (raw.isBlank() || raw.any { it.isWhitespace() || it in "{}<>\"'()," } ||
-            credentialQuery.containsMatchIn(raw) ||
-            raw.startsWith("@js:", true) || !raw.isAbsUrl() && ':' in raw.substringBefore('/')) return null
-        val url = AiBookSourceGenerator.resolveAbsoluteUrl(baseUrl, raw)
-        val urlOrigin = AiBookSourceGenerator.extractOriginUrl(url)
-        return url.takeIf {
-            it.isAbsUrl() && '@' !in urlOrigin &&
-                urlOrigin.equals(AiBookSourceGenerator.extractOriginUrl(baseUrl), true)
-        }
-    }
 
     suspend fun inspect(url: String): String? {
         if (!visited.add(url)) return null
@@ -75,7 +78,7 @@ internal suspend fun collectLoginEvidence(
         }
         val links = document.select("a[href]").asSequence()
             .filter { loginTerms.containsMatchIn(it.attr("href")) || loginTerms.containsMatchIn(it.text()) }
-            .mapNotNull { literalSameOriginUrl(page.finalUrl, it.attr("href")) }
+            .mapNotNull { resolvePublicSourceUrl(page.finalUrl, it.attr("href")) }
             .distinct().take(6).toList()
         val forms = document.select("form").filter { form ->
             form.select("input[type=password]").isNotEmpty() ||
@@ -96,7 +99,7 @@ internal suspend fun collectLoginEvidence(
         return links.firstOrNull { it !in visited }?.takeIf { forms.isEmpty() }
     }
 
-    source.loginUrl?.let { literalSameOriginUrl(homeUrl, it) }
+    source.loginUrl?.let { resolvePublicSourceUrl(homeUrl, it) }
         ?.takeUnless { AiBookSourceGenerator.sameUrl(it, homeUrl) }
         ?.let { inspect(it) }
     inspect(homeUrl)?.let { inspect(it) }

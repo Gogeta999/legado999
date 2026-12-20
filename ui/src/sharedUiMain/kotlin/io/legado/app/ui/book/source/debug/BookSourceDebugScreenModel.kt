@@ -6,6 +6,8 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.ruleEditable
 import io.legado.app.help.IntentData
 import io.legado.app.help.ai.AiCapturedSourceKeys
+import io.legado.app.help.ai.AiSourceVerification
+import io.legado.app.help.ai.verifyAiSource
 import io.legado.app.help.config.SourceConfig
 import io.legado.app.help.coroutine.IoDispatcher
 import io.legado.app.help.coroutine.mainDispatcher
@@ -161,6 +163,16 @@ class BookSourceDebugScreenModel(
             logs = logs.toList(),
             capturedSources = captured,
         )
+    }
+
+    suspend fun verifyAiCandidate(source: BookSource): AiSourceVerification {
+        val (key, selections) = synchronized(stateLock) {
+            val target = debugKey?.takeIf { it.isNotBlank() }
+                ?: _uiState.value.query.takeIf { it.isNotBlank() }
+                ?: source.searchRule.checkKeyWord.orEmpty()
+            target to exploreOptionList.associate { it.name to it.selectionSnapshot() }
+        }
+        return verifyAiSource(source, key, selections, _uiState.value.selectedTags.map { it.value })
     }
 
     /**

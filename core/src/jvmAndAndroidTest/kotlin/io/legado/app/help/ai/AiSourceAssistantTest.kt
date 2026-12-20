@@ -1,0 +1,98 @@
+package io.legado.app.help.ai
+
+import io.legado.app.data.entities.BookSource
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AiSourceAssistantTest {
+    private val config = AiApiConfig(baseUrl = "https://ai.example.test/v1", apiKey = "test-key", model = "test-model")
+
+    private fun reply(content: String): AiHttpResponse = AiHttpResponse(200, buildJsonObject {
+        put("choices", buildJsonArray {
+            add(buildJsonObject { put("message", buildJsonObject { put("content", content) }) })
+        })
+    }.toString())
+
+    @Test
+    fun `模型可按需获取规则文档及真实网页再给出修改`() = runBlocking {
+        val payloads = mutableListOf<String>()
+        val visited = mutableListOf<String>()
+        val client = OpenAiCompatClient { _, _, body, _ ->
+            payloads.add(body)
+            if (payloads.size == 1) reply("""{"inspect":["/categories","https://other.test/private"],"readDocs":["xpathHelp"]}""")
+            else reply("""{"summary":"已适配分类","patch":{"exploreUrl":"最新::/categories"}}""")
+        }
+        val assistant = AiSourceAssistant(
+            client,
+            fetchPage = { url ->
+                visited.add(url)
+                AiFetchedPage(url, "<main class='actual-categories'>分类</main>")
+            },
+            readDoc = { "实际文档 $it" },
+        )
+        val result = assistant.complete(config, "https://source.test", listOf(AiChatMessage("system", "rules"), AiChatMessage("user", "添加发现分类")), 0.2)
+
+        assertEquals(listOf("https://source.test/categories"), visited)
+        assertEquals(2, payloads.size)
+        assertTrue(payloads.first().contains("实际文档 jsHelp"))
+        assertTrue(payloads.last().contains("actual-categories"))
+        assertTrue(payloads.last().contains("实际文档 xpathHelp"))
+        assertTrue(result.content.contains("exploreUrl"))
+    }
+
+    @Test
+    fun `修复复测失败后继续修正并保留原始差异`() = runBlocking {
+        val payloads = mutableListOf<String>()
+        val client = OpenAiCompatClient { _, _, body, _ ->
+            payloads.add(body)
+            if (payloads.size == 1) reply("""{"summary":"修复搜索","patch":{"searchUrl":"/search"}}""")
+            else reply("""{"summary":"修复目录","patch":{"ruleToc":{"chapterList":".chapter"}}}""")
+        }
+        val service = AiBookSourceService(client = client, configLoader = { config })
+        val original = BookSource(bookSourceName = "示例", bookSourceUrl = "https://source.test")
+        val tested = mutableListOf<BookSource>()
+        val result = service.repairAndVerify(
+            request = AiBookSourceFixRequest(original, AiBookSourceFixMode.DEBUG_FIX),
+            verify = { candidate ->
+                tested.add(candidate)
+                if (tested.size == 1) AiSourceVerification(AiVerificationStatus.FAILED, listOf("目录为空"), mapOf(AiCapturedSourceKeys.TOC to "<a class='chapter'>1</a>"))
+                else AiSourceVerification(AiVerificationStatus.PASSED)
+            },
+        ).getOrThrow()
+
+        assertEquals(2, tested.size)
+        assertTrue(payloads.last().contains("目录为空"))
+        assertTrue(payloads.last().contains("chapter"))
+        assertEquals(AiVerificationStatus.PASSED, result.verification)
+        assertEquals(setOf("searchUrl", "ruleToc.chapterList"), result.diffs.map { it.fieldPath }.toSet())
+        assertFalse(original.searchUrl == "/search")
+        assertEquals("/search", result.patchedSource.searchUrl)
+    }
+
+    @Test
+    fun `连续三轮失败时停止并保留未验证的候选书源`() = runBlocking {
+        var calls = 0
+        val client = OpenAiCompatClient { _, _, _, _ ->
+            calls++
+            reply("""{"summary":"修复","patch":{"searchUrl":"/search/$calls"}}""")
+        }
+        val service = AiBookSourceService(client = client, configLoader = { config })
+        val original = BookSource(bookSourceName = "示例", bookSourceUrl = "https://source.test")
+        val result = service.repairAndVerify(
+            request = AiBookSourceFixRequest(original, AiBookSourceFixMode.DEBUG_FIX),
+            verify = { AiSourceVerification(AiVerificationStatus.FAILED, listOf("本轮搜索失败")) },
+        ).getOrThrow()
+
+        assertEquals(3, calls)
+        assertEquals(AiVerificationStatus.FAILED, result.verification)
+        assertEquals("/search/3", result.patchedSource.searchUrl)
+        assertTrue(original.searchUrl.isNullOrBlank())
+        assertTrue(result.warnings.any { it.contains("3 轮") })
+    }
+}

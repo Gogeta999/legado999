@@ -19,6 +19,7 @@ import io.legado.app.help.config.LocalReadConfigProviders
 import io.legado.app.help.config.ReadConfigProviders
 import io.legado.app.help.config.registerOhosProviders
 import io.legado.app.help.registerComposeDefaultDataResourceProvider
+import io.legado.app.help.registerComposeResourceBytesProvider
 import io.legado.app.help.StartupMaintenanceShared
 import io.legado.app.help.AppVersionProvider
 import io.legado.app.help.AppVersionProviders
@@ -93,7 +94,10 @@ fun MainOhos() {
     // 生成的 Res 取数), 字符串通道随 registerOhosProviders() 注册 (外部启动请求可能早于
     // 首帧组合取串), 默认数据 provider 须在其之前注册 (core 序列里的 directLinkUpload
     // 依赖 DefaultDataResourceProvider)。
-    remember { registerComposeDefaultDataResourceProvider() }
+    remember {
+        registerComposeDefaultDataResourceProvider()
+        registerComposeResourceBytesProvider()
+    }
     remember { registerOhosProviders() }
     // 注册平台能力 (供 shared LegadoApp 经 PlatformCapabilityProviders.get() 取能力)
     remember { PlatformCapabilityProviders.register(OhosPlatformCapabilities) }

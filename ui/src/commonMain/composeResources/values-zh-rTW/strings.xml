@@ -1211,7 +1211,9 @@
     <string name="ai_source_fix_diff_empty">（空）</string>
     <string name="ai_source_fix_apply">套用改動</string>
     <string name="ai_source_fix_apply_and_redebug">套用並重新除錯</string>
-    <string name="ai_source_fix_auto_apply">自動套用改動並重新除錯</string>
+    <string name="ai_source_fix_auto_apply">自動修復並驗證（最多 3 輪），通過後儲存</string>
+    <string name="ai_source_fix_round">第 %1$d/3 輪修復</string>
+    <string name="ai_source_fix_verifying">正在使用閱讀的除錯引擎驗證候選書源…</string>
     <string name="ai_source_fix_applied_debug">已套用 AI 修復並儲存書源</string>
     <string name="ai_source_fix_applied_redebug">已套用 AI 修復，正在重新除錯…</string>
     <string name="ai_source_fix_applied_edit">已回填到編輯表單，請檢查後點擊儲存</string>

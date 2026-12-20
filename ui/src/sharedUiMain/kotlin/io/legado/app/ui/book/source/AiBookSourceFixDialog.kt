@@ -45,7 +45,10 @@ import io.legado.app.help.ai.AiBookSourceService
 import io.legado.app.help.ai.AiCapturedSourceKeys
 import io.legado.app.help.ai.AiConfigStore
 import io.legado.app.help.ai.AiDiffChangeType
+import io.legado.app.help.ai.AiSourceVerification
+import io.legado.app.help.ai.AiVerificationStatus
 import io.legado.app.help.coroutine.IoDispatcher
+import io.legado.app.help.coroutine.mainDispatcher
 import io.legado.app.ui.compose.component.AppDialogScaffold
 import io.legado.app.ui.compose.component.AppDialogSizes
 import io.legado.app.ui.compose.component.AppOutlinedButton
@@ -69,6 +72,8 @@ import legado.ui.generated.resources.ai_source_assist_title
 import legado.ui.generated.resources.ai_source_fix_apply
 import legado.ui.generated.resources.ai_source_fix_apply_and_redebug
 import legado.ui.generated.resources.ai_source_fix_auto_apply
+import legado.ui.generated.resources.ai_source_fix_round
+import legado.ui.generated.resources.ai_source_fix_verifying
 import legado.ui.generated.resources.ai_source_fix_cancel_request
 import legado.ui.generated.resources.ai_source_fix_chip_book_info
 import legado.ui.generated.resources.ai_source_fix_chip_content_ads
@@ -127,13 +132,13 @@ private sealed interface AiFixPhase {
 }
 
 /**
- * 可复用书源单次 AI 修复与改动审阅对话框（供书源调试页与书源编辑页共用）。
+ * 可复用书源 AI 修复与改动审阅对话框（供调试页与编辑页共用）。
  *
  * 交互流程（调试模式可自动应用并复测，编辑模式审阅后回填）：
  * 1. 未配置 AI API Key 时内联提示，并可直接打开 [AiApiConfigDialog] 填写，不丢失当前调试/编辑会话。
  * 2. 输入阶段展示本次发送给 AI 的上下文摘要（书源名/URL；调试模式下附带日志行数与已抓包阶段）、
  *    快捷问题标签与可选补充说明，点击「开始 AI 修复」发起单次请求（支持取消）。
- * 3. 调试模式默认自动应用同一书源的有效补丁并重新调试。关闭开关或书源地址变更时，展示逐字段差异由用户确认。
+ * 3. 调试模式默认在草稿上执行多轮修复与验证，通过后自动保存并重新调试。关闭开关、验证未通过或地址变更时，展示逐字段差异供用户确认。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -145,6 +150,7 @@ fun AiBookSourceFixDialog(
     applying: Boolean = false,
     onApply: (BookSource) -> Unit,
     onApplyAndRedebug: ((BookSource) -> Unit)? = null,
+    verifyCandidate: (suspend (BookSource) -> AiSourceVerification)? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = AppTheme.colors
@@ -157,6 +163,8 @@ fun AiBookSourceFixDialog(
     var phase by remember { mutableStateOf<AiFixPhase>(AiFixPhase.Input) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var requestRunId by remember { mutableLongStateOf(0L) }
+    var repairRound by remember { mutableStateOf(0) }
+    var verifying by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -202,6 +210,8 @@ fun AiBookSourceFixDialog(
             val runId = ++requestRunId
             activeJob?.cancel()
             phase = AiFixPhase.Loading
+            repairRound = 0
+            verifying = false
             val applyAfterRepair = autoApply
             val request = AiBookSourceFixRequest(
                 bookSource = bookSource,
@@ -213,13 +223,25 @@ fun AiBookSourceFixDialog(
             activeJob = scope.launch {
                 try {
                     val result = withContext(IoDispatcher) {
-                        AiBookSourceService.default.fixBookSource(request, currentConfig)
+                        if (applyAfterRepair && verifyCandidate != null) {
+                            AiBookSourceService.default.repairAndVerify(request, currentConfig, verifyCandidate) { round, isVerifying ->
+                                withContext(mainDispatcher) {
+                                    if (requestRunId == runId) {
+                                        repairRound = round
+                                        verifying = isVerifying
+                                    }
+                                }
+                            }
+                        } else {
+                            AiBookSourceService.default.fixBookSource(request, currentConfig)
+                        }
                     }
                     if (requestRunId == runId) {
                         result.onSuccess { fixResult ->
                             phase = AiFixPhase.Review(fixResult)
-                            // 同一书源可以自动保存和复测；变更书源主键时仍展示 Diff，避免覆盖另一个源。
+                            // 草稿调试通过后自动保存；变更书源主键时仍展示 Diff。
                             if (applyAfterRepair && fixResult.hasChanges &&
+                                (verifyCandidate == null || fixResult.verification == AiVerificationStatus.PASSED) &&
                                 fixResult.patchedSource.bookSourceUrl == bookSource.bookSourceUrl
                             ) {
                                 onApplyAndRedebug?.invoke(fixResult.patchedSource)
@@ -384,6 +406,8 @@ fun AiBookSourceFixDialog(
                 LoadingPhaseContent(
                     mode = mode,
                     model = config.model,
+                    repairRound = repairRound,
+                    verifying = verifying,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -699,6 +723,8 @@ private fun ContextBadge(
 private fun LoadingPhaseContent(
     mode: AiBookSourceFixMode,
     model: String,
+    repairRound: Int,
+    verifying: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors
@@ -716,7 +742,9 @@ private fun LoadingPhaseContent(
         )
         Text(
             text = stringResource(
-                if (mode == AiBookSourceFixMode.DEBUG_FIX) {
+                if (verifying) {
+                    Res.string.ai_source_fix_verifying
+                } else if (mode == AiBookSourceFixMode.DEBUG_FIX) {
                     Res.string.ai_source_fix_running
                 } else {
                     Res.string.ai_source_fix_running_edit
@@ -726,6 +754,13 @@ private fun LoadingPhaseContent(
             fontSize = 14.5.sp,
             fontWeight = DesignTokens.headingWeight,
         )
+        if (repairRound > 0) {
+            Text(
+                text = stringResource(Res.string.ai_source_fix_round, repairRound),
+                color = colors.summaryText,
+                fontSize = 12.5.sp,
+            )
+        }
         if (model.isNotBlank()) {
             Text(
                 text = model,

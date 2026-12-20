@@ -62,7 +62,7 @@ object AiBookSourcePatcher {
         "enableDangerousApi",
     )
 
-    private val KNOWN_TOP_KEYS = setOf(
+    internal val KNOWN_TOP_KEYS = setOf(
         "bookSourceUrl",
         "bookSourceName",
         "bookSourceGroup",
@@ -115,6 +115,7 @@ object AiBookSourcePatcher {
             putIfNotBlank("loginCheckJs", source.loginCheckJs)
             putIfNotBlank("coverDecodeJs", source.coverDecodeJs)
             putIfNotBlank("bookSourceComment", source.bookSourceComment)
+            putIfNotBlank("bookSourceIcon", source.bookSourceIcon)
             putIfNotBlank("variableComment", source.variableComment)
             putIfNotBlank("searchUrl", source.searchUrl)
             putIfNotBlank("exploreUrl", source.exploreUrl)
