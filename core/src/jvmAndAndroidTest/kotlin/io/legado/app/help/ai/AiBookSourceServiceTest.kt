@@ -124,6 +124,56 @@ class AiBookSourceServiceTest {
     }
 
     @Test
+    fun `登录修复确认真实入口并生成原生表单`() = runBlocking {
+        val origin = "https://example.test"
+        val visited = mutableListOf<String>()
+        var payload = ""
+        val client = OpenAiCompatClient { _, _, body, _ ->
+            payload = body
+            AiHttpResponse(
+                code = 200,
+                body = """{"choices":[{"message":{"content":"{\"summary\":\"修复原生登录\",\"patch\":{\"loginUrl\":\"function login() {}\",\"loginUi\":[{\"name\":\"账号\",\"type\":\"text\"},{\"name\":\"密码\",\"type\":\"password\"}],\"enabledCookieJar\":true}}"}}]}""",
+            )
+        }
+        val service = AiBookSourceService(
+            client = client,
+            configLoader = { testConfig },
+            loginPageFetcher = { url ->
+                visited.add(url)
+                when (url) {
+                    "$origin/login" -> AiFetchedPage(url, "<title>Not found</title>", 404)
+                    "$origin/" -> AiFetchedPage(url, "<a href='/account/sign-in'>Sign in</a>")
+                    "$origin/account/sign-in" -> AiFetchedPage(
+                        url,
+                        """<form action="/session/create" method="POST">
+                            <input name="email" type="text">
+                            <input name="passwd" type="password">
+                            <input name="csrf" type="hidden" value="private-csrf-value">
+                        </form>""",
+                    )
+                    else -> error("Unexpected request $url")
+                }
+            },
+        )
+        val result = service.fixBookSource(
+            AiBookSourceFixRequest(
+                bookSource = BookSource(bookSourceUrl = origin, bookSourceName = "测试源", loginUrl = "$origin/login"),
+                mode = AiBookSourceFixMode.EDIT_ASSIST,
+                userInstruction = "修复登录 404，生成自定义登录表单",
+            )
+        ).getOrThrow()
+
+        assertEquals(listOf("$origin/login", "$origin/", "$origin/account/sign-in"), visited)
+        assertTrue(payload.contains("HTTP 404"))
+        assertTrue(payload.contains("$origin/session/create"))
+        assertTrue(payload.contains("passwd:password"))
+        assertTrue(payload.contains("style.cols"))
+        assertFalse(payload.contains("private-csrf-value"))
+        assertTrue(result.patchedSource.loginUi.orEmpty().contains("password"))
+        assertEquals("function login() {}", result.patchedSource.loginUrl)
+    }
+
+    @Test
     fun `服务失败时返回脱敏的 Result failure 且不泄漏密钥`() = runBlocking {
         val client = OpenAiCompatClient { _, _, _, _ ->
             throw RuntimeException("Unauthorized for key ${testConfig.apiKey}")

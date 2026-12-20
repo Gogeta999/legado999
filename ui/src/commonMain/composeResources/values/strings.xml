@@ -1863,6 +1863,8 @@
     <string name="ai_source_fix_chip_content_empty">Empty or partial content</string>
     <string name="ai_source_fix_chip_content_ads">Strip ads/noise in content</string>
     <string name="ai_source_fix_chip_explore">Fix explore rules</string>
+    <string name="ai_source_fix_chip_login">Fix login page or login failure</string>
+    <string name="ai_source_fix_chip_login_form">Generate or improve native login form</string>
     <string name="ai_source_fix_start">Start AI Repair</string>
     <string name="ai_source_fix_running">Analyzing source &amp; debug logs…</string>
     <string name="ai_source_fix_running_edit">Analyzing book source rules…</string>

@@ -1929,6 +1929,8 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="ai_source_fix_chip_content_empty">正文提取为空或不全</string>
     <string name="ai_source_fix_chip_content_ads">去除正文广告或乱码</string>
     <string name="ai_source_fix_chip_explore">修复发现分类规则</string>
+    <string name="ai_source_fix_chip_login">修复登录页面或登录失败</string>
+    <string name="ai_source_fix_chip_login_form">生成或优化自定义登录表单</string>
     <string name="ai_source_fix_start">开始 AI 修复</string>
     <string name="ai_source_fix_running">AI 正在分析书源与调试日志…</string>
     <string name="ai_source_fix_running_edit">AI 正在分析书源规则…</string>

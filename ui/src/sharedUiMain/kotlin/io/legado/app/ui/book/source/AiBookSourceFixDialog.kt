@@ -74,6 +74,8 @@ import legado.ui.generated.resources.ai_source_fix_chip_book_info
 import legado.ui.generated.resources.ai_source_fix_chip_content_ads
 import legado.ui.generated.resources.ai_source_fix_chip_content_empty
 import legado.ui.generated.resources.ai_source_fix_chip_explore
+import legado.ui.generated.resources.ai_source_fix_chip_login
+import legado.ui.generated.resources.ai_source_fix_chip_login_form
 import legado.ui.generated.resources.ai_source_fix_chip_search_empty
 import legado.ui.generated.resources.ai_source_fix_chip_toc
 import legado.ui.generated.resources.ai_source_fix_config_btn
@@ -443,6 +445,8 @@ private fun InputPhaseContent(
         stringResource(Res.string.ai_source_fix_chip_content_empty),
         stringResource(Res.string.ai_source_fix_chip_content_ads),
         stringResource(Res.string.ai_source_fix_chip_explore),
+        stringResource(Res.string.ai_source_fix_chip_login),
+        stringResource(Res.string.ai_source_fix_chip_login_form),
     )
 
     Column(

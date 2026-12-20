@@ -11,8 +11,12 @@ internal val AI_SOURCE_CAPABILITIES_PROMPT = """
 【书源登录、请求及动态渲染能力】
 - 可新增或修改 `enabledCookieJar`、`header`、`concurrentRate`、`loginUrl`、`loginUi`、`loginCheckJs`、`jsLib`、`coverDecodeJs`，并与各阶段解析规则一起修复。使用 `enabledCookieJar: true` 保持站点会话。
 - Legado999 的 Android 普通书源请求已有 Cloudflare 验证会话处理与 Cookie 同步能力。请依据当前响应判断是否还需要人工验证；用户完成验证并已得到正常页面时，直接解析该页面，复用会话，避免多余的验证窗口或重复加载。
-- `loginUrl` 可填写登录页 URL 或 `<js>...</js>`/`@js:` 脚本。自定义登录表单需要在脚本中实现 `function login()`，表单 `loginUi` 为 JSON 数组，例如 `[{"name":"username","type":"text"},{"name":"password","type":"password"}]`，也支持 `select`、`toggle`、`button`、`title`。
+- **两种登录模式由 `loginUi` 决定**：`loginUi` 为空且 `loginUrl` 为完整 HTTP(S) 网址时，App 直接打开 WebView；`loginUi` 非空时，App 显示原生自定义表单，`loginUrl` 应写成 JS（原始 JS、`@js:` 或 `<js>...</js>`），用于执行真实登录或配置操作。提交账号密码时 App 调用 `function login()`。如果用户要求原生登录界面，必须同时生成或修复这两个字段。
+- 支持 `loginUi` JSON 数组，例如 `[{"name":"账号","type":"text"},{"name":"密码","type":"password"},{"name":"站点设置","type":"title","style":{"cols":1}},{"name":"排序","type":"select","chars":["最新","热门"],"style":{"cols":2}},{"name":"刷新设置","type":"button","action":"refreshSettings()","style":{"cols":2}}]`。`name` 是输入值的键，`type` 还支持 `toggle`；`style.cols` 为每行列数（1~4），账号、密码、分区标题宜用整行。按钮的 `action` 调用 `loginUrl` 中定义的函数。按真实站点能力提供线路、排序、分类等设置，使用 `source.getVariable()` / `source.setVariable()` 持久化配置，搜索、发现与正文规则应读取同一配置；不要添加没有作用的按钮。
+- 如果站点无需账号登录，但用户希望设置分类或线路，可以使用仅包含标题与按钮的 `loginUi`，在 `loginUrl` 脚本中实现按钮函数；按钮点击时直接执行对应操作，确认按钮在没有输入字段时只关闭对话框。
+- 登录入口必须以实际链接、表单 `action` / `method`、输入字段、动态接口或用户提供的证据为准。遇到 HTTP 404 要重新确认入口，禁止凭习惯编造 `/login`、`/signin` 等路径。普通账号密码且请求参数明确时优先原生表单；验证码、第三方 OAuth 或必须依赖网页 JS 的登录保留真实 WebView 流程。若只有登录入口而无可靠提交接口，保留可用的网页登录并说明需要的证据。
 - 登录 JS 可通过 `source.getLoginInfoMap()` 获取用户输入，`source.putLoginInfo(JSON.stringify(info))` 保存用户登录信息，`source.putLoginHeader(JSON.stringify(headers))` 保存登录请求头，`source.getLoginHeaderMap()` 读取登录头，`source.getHeaderMap(true)` 合并默认头与登录头。按真实登录接口编写，由用户提供凭据。
+- 原生 `login()` 示例流程：`var info = JSON.parse(source.getLoginInfo() || '{}'); var account = info['账号']; var password = info['密码'];`。通过 `java.connect(真实提交URL + ',' + JSON.stringify({method:'POST',body:实际编码后的请求体}))` 提交。必要时先 GET 登录页提取当前 CSRF 字段，按真实接口编码 `encodeURIComponent` 并保存实际返回的会话。App 在 `login()` 正常返回后显示成功，因此必须检查 HTTP 状态及站点真实登录态，失败时 `throw new Error(...)`；不能仅根据 HTTP 200 判断登录成功。校验只能由用户在设备上提供自己的账号完成，禁止自动提交测试账号。
 - `loginCheckJs` 在响应后运行，`result` 是 StrResponse，可读取 `result.body()`、`result.code()`、`result.url()`。有效响应应返回 `result` 或重请求得到的 StrResponse。必要时让用户在内置浏览器完成登录/验证，可调用 `java.startBrowserAwait(url, title, false)` 等待并返回页面，或调用 `java.connect(url)` 重取。检测登录失效时只在有明确证据、需要交互时打开页面，避免正常响应反复弹窗。
 - `header` 可为 JSON 或 JS；URL 可使用 `,{"method":"POST","body":"key={{key}}","headers":{"Referer":"..."},"webView":true,"webViewDelayTime":1500}` 等已支持的选项。`ruleContent.webJs` 用于动态正文/媒体解析，`imageDecode`、`sourceRegex`、`replaceRegex` 同样可配置。
 - 可使用规则运行环境的 `java.ajax(url)`、`java.connect(url)`、`java.getString(rule)` 以及 `source.getVariable()` 等方法。共享函数写入 `jsLib`。网页抓包仅用于分析，避免在规则中硬编码个人账号、密码、Cookie 或令牌。
@@ -82,6 +86,7 @@ class AiBookSourceService(
         client = client,
         configLoader = configLoader,
     ),
+    private val loginPageFetcher: suspend (String) -> AiFetchedPage = ::fetchPublicLoginPage,
 ) {
 
     suspend fun testConnection(config: AiApiConfig = configLoader()): AiConnectionTestResult {
@@ -123,7 +128,12 @@ class AiBookSourceService(
     ): Result<AiBookSourceFixResult> {
         val effectiveConfig = config.normalized()
         return try {
-            val messages = buildMessages(request)
+            val loginEvidence = if (isLoginRepairRequest(request.userInstruction)) {
+                collectLoginEvidence(request.bookSource, loginPageFetcher)
+            } else {
+                ""
+            }
+            val messages = buildMessages(request, loginEvidence)
             val completion = client.chatCompletions(
                 config = effectiveConfig,
                 messages = messages,
@@ -167,10 +177,10 @@ class AiBookSourceService(
         }
     }
 
-    internal fun buildMessages(request: AiBookSourceFixRequest): List<AiChatMessage> {
+    internal fun buildMessages(request: AiBookSourceFixRequest, loginEvidence: String = ""): List<AiChatMessage> {
         return listOf(
             AiChatMessage(role = "system", content = SYSTEM_PROMPT),
-            AiChatMessage(role = "user", content = buildUserPrompt(request)),
+            AiChatMessage(role = "user", content = buildUserPrompt(request, loginEvidence)),
         )
     }
 
@@ -182,7 +192,7 @@ class AiBookSourceService(
         }
     }
 
-    internal fun buildUserPrompt(request: AiBookSourceFixRequest): String {
+    internal fun buildUserPrompt(request: AiBookSourceFixRequest, loginEvidence: String = ""): String {
         val sb = StringBuilder()
         when (request.mode) {
             AiBookSourceFixMode.DEBUG_FIX -> {
@@ -211,6 +221,21 @@ class AiBookSourceService(
         sb.appendLine()
         sb.appendLine("【当前书源 JSON】")
         sb.appendLine(AiBookSourcePatcher.serializeSourceForPrompt(request.bookSource))
+
+        if (isLoginRepairRequest(instruction)) {
+            sb.appendLine()
+            sb.appendLine("【当前登录入口】")
+            sb.appendLine(when {
+                !request.bookSource.loginUi.isNullOrBlank() -> "loginUi 非空，当前为原生表单。"
+                !request.bookSource.loginUrl.isNullOrBlank() -> "loginUi 为空，点击登录会打开 WebView。"
+                else -> "尚未配置登录入口。"
+            })
+            sb.appendLine("请结合用户要求修改 loginUi 与 loginUrl，并明确区分已确认的入口和仍需用户实测的登录提交。")
+            if (loginEvidence.isNotBlank()) {
+                sb.appendLine("【公开登录页面探测（未登录，仅页面结构和状态）】")
+                sb.appendLine(loginEvidence)
+            }
+        }
 
         val slimLogs = AiHtmlSlimmer.slimDebugLogs(request.debugLogs)
         if (slimLogs.isNotEmpty()) {

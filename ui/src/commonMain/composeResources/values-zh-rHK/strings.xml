@@ -1200,6 +1200,8 @@
     <string name="ai_source_fix_chip_content_empty">正文擷取為空或不全</string>
     <string name="ai_source_fix_chip_content_ads">去除正文廣告或亂碼</string>
     <string name="ai_source_fix_chip_explore">修復發現分類規則</string>
+    <string name="ai_source_fix_chip_login">修復登入頁面或登入失敗</string>
+    <string name="ai_source_fix_chip_login_form">產生或優化自訂登入表單</string>
     <string name="ai_source_fix_start">開始 AI 修復</string>
     <string name="ai_source_fix_running">AI 正在分析書源與除錯日誌…</string>
     <string name="ai_source_fix_running_edit">AI 正在分析書源規則…</string>
