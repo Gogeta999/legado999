@@ -92,6 +92,8 @@ object BackupConfigShared {
         PreferKey.audioLyricOverlayY,
         // 莫奈派生色层由本机壁纸随时重建, 不随备份迁移
         PreferKey.monetColorPalette,
+        // AI API Key 为敏感凭据, 不随明文 config.json 备份导出
+        PreferKey.aiApiKey,
         "useZhLayout"
     )
 

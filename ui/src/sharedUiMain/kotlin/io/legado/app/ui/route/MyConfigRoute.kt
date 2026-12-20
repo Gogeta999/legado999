@@ -14,6 +14,8 @@ import io.legado.app.ui.compose.component.AppSelectorDialog
 import io.legado.app.ui.compose.component.AppTitleBar
 import io.legado.app.ui.book.manga.extension.MangaExtensionServiceProviders
 import io.legado.app.ui.book.tvbox.TvBoxServiceProviders
+import io.legado.app.ui.config.AiApiConfigDialog
+import io.legado.app.ui.config.rememberAiApiSummary
 import io.legado.app.ui.main.my.MyConfigScreen
 import io.legado.app.ui.debug.DialogPreviewLaunchers
 import io.legado.app.ui.root.AppNavigator
@@ -59,6 +61,8 @@ fun MyConfigRoute(
     // Web 服务地址: 空串=未运行 (对照原版 observeEvent<String>(WEB_SERVICE) 后回读 hostAddress)
     val webServiceAddress by caps.webServiceAddress.collectAsState()
     var showWebServiceMenu by remember { mutableStateOf(false) }
+    var showAiApiConfig by remember { mutableStateOf(false) }
+    val aiApiSummary = rememberAiApiSummary()
 
     // push 打开时自带顶栏 + 返回按钮 (对照其他 push 型路由如 ThemeConfigRoute;
     // tab 态不经本路由, 由 MainRoute 的 MyTabTitleBar 提供无返回顶栏)
@@ -93,6 +97,8 @@ fun MyConfigRoute(
                     navigator.push(AppRoute.TvBox)
                 }
             },
+            onAiApiConfig = { showAiApiConfig = true },
+            aiApiSummary = aiApiSummary,
             onReplaceManage = { navigator.push(AppRoute.ReplaceRule) },
             onSourceFilterRuleManage = { navigator.push(AppRoute.SourceFilterRule) },
             onTxtTocRuleManage = { navigator.push(AppRoute.TxtTocRule) },
@@ -105,6 +111,10 @@ fun MyConfigRoute(
             onDialogPreview = DialogPreviewLaunchers.getOrNull(),
             // 原版 pref_main.xml 无 RSS 条目, 订阅入口在主界面底栏 tab, 此处不渲染
         )
+    }
+
+    if (showAiApiConfig) {
+        AiApiConfigDialog(onDismiss = { showAiApiConfig = false })
     }
 
     // web 服务长按菜单 (对照 MyTab context.selector: 复制地址 / 浏览器打开)

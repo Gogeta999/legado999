@@ -12,6 +12,7 @@ import io.legado.app.constant.BookSourceType
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.ruleEditable
 import io.legado.app.help.IntentData
+import io.legado.app.help.ai.AiBookSourceFixMode
 import io.legado.app.help.config.HelpVersion
 import io.legado.app.help.config.LocalConfigKeys
 import io.legado.app.help.config.LocalConfigProviders
@@ -19,8 +20,10 @@ import io.legado.app.help.config.LocalConfigShared
 import io.legado.app.help.config.SourceConfig
 import io.legado.app.help.http.CookieStoreProviders
 import io.legado.app.help.showSourceLogin
+import io.legado.app.help.toast.Toasters
 import io.legado.app.model.SharedJsScope
 import io.legado.app.ui.book.search.SearchScope
+import io.legado.app.ui.book.source.AiBookSourceFixDialog
 import io.legado.app.ui.book.source.edit.BookSourceEditCallbacks
 import io.legado.app.ui.book.source.edit.BookSourceEditScreen
 import io.legado.app.ui.book.source.edit.BookSourceEditScreenModel
@@ -37,6 +40,7 @@ import io.legado.app.ui.root.AppRoute
 import io.legado.app.ui.root.PlatformCapabilityProviders
 import io.legado.app.ui.root.RouteEntry
 import io.legado.app.ui.root.RouteResultPayload
+import io.legado.app.ui.root.RouteResults
 import io.legado.app.ui.root.ScreenModelStore
 import io.legado.app.ui.widget.dialog.HelpDialog
 import io.legado.app.ui.widget.text.EditEntity
@@ -44,7 +48,9 @@ import io.legado.app.utils.CodeFormatter
 import io.legado.app.utils.GSON
 import io.legado.app.utils.toJson
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.filter
 import legado.ui.generated.resources.Res
+import legado.ui.generated.resources.ai_source_fix_applied_edit
 import legado.ui.generated.resources.cancel
 import legado.ui.generated.resources.enable_dangerous_api
 import legado.ui.generated.resources.enable_dangerous_api_confirm
@@ -88,6 +94,7 @@ fun BookSourceEditRoute(
     val strExitNoSave = stringResource(Res.string.exit_no_save)
     val strYes = stringResource(Res.string.yes)
     val strNo = stringResource(Res.string.no)
+    val strAiAppliedEdit = stringResource(Res.string.ai_source_fix_applied_edit)
 
     val screenModel = screenModelStore.getOrCreateTyped(entry) {
         BookSourceEditScreenModel { scope ->
@@ -120,6 +127,8 @@ fun BookSourceEditRoute(
     var showDangerousApiConfirm by remember { mutableStateOf(false) }
     // 退出确认对话框 (对照 app 端 finish() 内 alert: source 变更未保存时询问)
     var showExitConfirm by remember { mutableStateOf(false) }
+    // AI 规则辅助对话框：持有打开时的当前编辑草稿
+    var aiFixDraft by remember { mutableStateOf<BookSource?>(null) }
 
     // 初始化: 加载书源后填充 header 表单 (对照 app 端 upSourceView header 部分)
     LaunchedEffect(sourceUrl) {
@@ -172,6 +181,20 @@ fun BookSourceEditRoute(
         if (isTopEntry) refocusSignal.tryEmit(Unit)
     }
 
+    // 调试页应用 AI 修复并落库后返回时，同步刷新编辑页状态，避免旧表单覆盖已修复的书源
+    LaunchedEffect(Unit) {
+        navigator.resultsFor(entry.id)
+            .filter { it.key == RouteResults.BOOK_SOURCE_EDIT }
+            .collect { result ->
+                val updated = (result.payload as? RouteResultPayload.BookSourceEdit)?.source
+                if (updated != null) {
+                    screenModel.dispatch(BookSourceEditUiEvent.Init(updated.bookSourceUrl) {
+                        applySourceToEditState(screenModel.bookSource ?: updated, editState)
+                    })
+                }
+            }
+    }
+
     val callbacks = remember(navigator, screenModel, fieldEditors, activeField) {
         BookSourceEditCallbacks(
             onBack = requestExit,
@@ -191,8 +214,14 @@ fun BookSourceEditRoute(
                 val source = screenModel.getSource(editState)
                 screenModel.dispatch(BookSourceEditUiEvent.Save(source) { saved ->
                     IntentData.source = saved
-                    navigator.push(AppRoute.BookSourceDebug(saved.bookSourceUrl))
+                    navigator.push(
+                        AppRoute.BookSourceDebug(saved.bookSourceUrl),
+                        resultKey = RouteResults.BOOK_SOURCE_EDIT,
+                    )
                 })
+            },
+            onAiFix = {
+                aiFixDraft = screenModel.getSource(editState)
             },
             onLogin = {
                 // 对照 app 端 login: viewModel.save(getSource()) { source.showLoginDialog(this) }
@@ -352,6 +381,22 @@ fun BookSourceEditRoute(
                 showExitConfirm = false
                 navigator.pop()
             },
+        )
+    }
+
+    // AI 规则辅助对话框（单次修复 + 人工看改动后回填表单，不直接落库）
+    aiFixDraft?.let { draft ->
+        AiBookSourceFixDialog(
+            bookSource = draft,
+            mode = AiBookSourceFixMode.EDIT_ASSIST,
+            onApply = { patched ->
+                screenModel.dispatch(BookSourceEditUiEvent.ApplyAiFix(patched) { applied ->
+                    applySourceToEditState(applied, editState)
+                })
+                aiFixDraft = null
+                Toasters.get().toast(strAiAppliedEdit)
+            },
+            onDismiss = { aiFixDraft = null },
         )
     }
 }

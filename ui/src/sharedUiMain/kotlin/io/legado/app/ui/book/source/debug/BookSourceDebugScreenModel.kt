@@ -3,16 +3,22 @@ package io.legado.app.ui.book.source.debug
 import androidx.compose.runtime.mutableStateListOf
 import io.legado.app.data.AppDbProviders
 import io.legado.app.data.entities.BookSource
+import io.legado.app.data.entities.ruleEditable
 import io.legado.app.help.IntentData
+import io.legado.app.help.ai.AiCapturedSourceKeys
+import io.legado.app.help.config.SourceConfig
 import io.legado.app.help.coroutine.IoDispatcher
 import io.legado.app.help.coroutine.mainDispatcher
+import io.legado.app.help.source.SourceHelp
 import io.legado.app.help.source.clearExploreKindsCache
 import io.legado.app.help.source.exploreKinds
 import io.legado.app.model.Debug
+import io.legado.app.model.SharedJsScope
 import io.legado.app.model.webBook.ExploreOptionUiState
 import io.legado.app.model.webBook.mergeExploreOptionDefinitions
 import io.legado.app.ui.book.search.SearchTagItem
 import io.legado.app.ui.book.search.evalSearchTags
+import io.legado.app.utils.systemCurrentTimeMillis
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineStart
@@ -83,6 +89,7 @@ class BookSourceDebugScreenModel(
     private var debugJob: Job? = null
     private var tagSuggestJob: Job? = null
     private var debugRequestId = 0L
+    private var applyingAiFix = false
 
     /** 启动调试出错 (如 bookSource 为 null) 时触发, 由 Activity 注入 toast 副作用 */
     var onError: (() -> Unit)? = null
@@ -123,10 +130,122 @@ class BookSourceDebugScreenModel(
             try {
                 // 优先取编辑页跳转前塞入的内存对象 (含未落库的最新编辑结果);
                 // 书源管理页只带 url, 走 DB 兜底
-                bookSource = IntentData.source as? BookSource
+                val loaded = IntentData.source as? BookSource
                     ?: sourceUrl?.let { AppDbProviders.get().bookSourceDao.getBookSource(it) }
+                synchronized(stateLock) {
+                    bookSource = loaded
+                }
+                _uiState.update { state ->
+                    state.copy(canAiFix = loaded?.ruleEditable == true)
+                }
             } finally {
                 initHelpView()
+            }
+        }
+    }
+
+    /**
+     * 线程安全抓取当前调试上下文快照，供单次 AI 修复弹窗使用。
+     * 在主线程交互回调中调用可安全拷贝 [logs] 快照。
+     */
+    fun captureAiFixSnapshot(): DebugAiFixSnapshot? = synchronized(stateLock) {
+        val source = bookSource?.copy() ?: return@synchronized null
+        val captured = LinkedHashMap<String, String>()
+        searchSrc?.takeIf { it.isNotBlank() }?.let { captured[AiCapturedSourceKeys.SEARCH] = it }
+        bookSrc?.takeIf { it.isNotBlank() }?.let { captured[AiCapturedSourceKeys.BOOK] = it }
+        tocSrc?.takeIf { it.isNotBlank() }?.let { captured[AiCapturedSourceKeys.TOC] = it }
+        contentSrc?.takeIf { it.isNotBlank() }?.let { captured[AiCapturedSourceKeys.CONTENT] = it }
+        reviewSrc?.takeIf { it.isNotBlank() }?.let { captured[AiCapturedSourceKeys.REVIEW] = it }
+        DebugAiFixSnapshot(
+            bookSource = source,
+            logs = logs.toList(),
+            capturedSources = captured,
+        )
+    }
+
+    /**
+     * 应用人工确认后的 AI 修复结果：落库并同步当前调试会话中的 [bookSource]。
+     *
+     * 落库语义对齐 `BookSourceEditViewModelShared.save`：
+     * - 校验书源名称与 URL 非空；
+     * - `bookSourceUrl` 变更时清理旧源记录及缓存，未变更时删除旧行并刷新配置；
+     * - 插入新书源并失效短时封面/源缓存，更新 `exploreUrl` / `jsLib` 相关缓存；
+     * - [redebug] 为 true 时在主线程用上次调试关键字立即发起新一轮调试。
+     */
+    fun applyAiFixedSource(
+        updated: BookSource,
+        redebug: Boolean,
+        nonNullNameUrlMessage: String = "书源名称和地址不能为空",
+        onComplete: (Result<BookSource>) -> Unit = {},
+    ) {
+        val acquired = synchronized(stateLock) {
+            if (applyingAiFix) false else {
+                applyingAiFix = true
+                true
+            }
+        }
+        if (!acquired) return
+
+        scope.launch(IoDispatcher) {
+            try {
+                val persistResult = try {
+                    if (updated.bookSourceUrl.isBlank() || updated.bookSourceName.isBlank()) {
+                        throw IllegalArgumentException(nonNullNameUrlMessage)
+                    }
+                    val saved = updated.copy(lastUpdateTime = systemCurrentTimeMillis())
+                    val oldSource = synchronized(stateLock) { bookSource }
+                    val appDb = AppDbProviders.get()
+                    if (oldSource != null) {
+                        if (oldSource.exploreUrl != saved.exploreUrl) {
+                            oldSource.clearExploreKindsCache()
+                        }
+                        if (oldSource.jsLib != saved.jsLib) {
+                            SharedJsScope.remove(oldSource.jsLib)
+                        }
+                        if (oldSource.bookSourceUrl != saved.bookSourceUrl) {
+                            SourceHelp.deleteBookSource(oldSource.bookSourceUrl)
+                        } else {
+                            appDb.bookSourceDao.delete(oldSource)
+                            SourceConfig.removeSource(oldSource.bookSourceUrl)
+                        }
+                    }
+                    appDb.bookSourceDao.insert(saved)
+                    SourceHelp.evict(saved.bookSourceUrl)
+                    synchronized(stateLock) {
+                        bookSource = saved
+                    }
+                    val newTextMy = saved.searchRule.checkKeyWord?.takeIf { it.isNotBlank() } ?: defaultTextMy
+                    _uiState.update { state ->
+                        state.copy(
+                            canAiFix = saved.ruleEditable,
+                            textMy = newTextMy,
+                        )
+                    }
+                    Result.success(saved)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+
+                withContext(mainDispatcher) {
+                    onComplete(persistResult)
+                    if (persistResult.isSuccess) {
+                        if (redebug) {
+                            val targetKey = synchronized(stateLock) { debugKey }
+                                ?.takeIf { it.isNotBlank() }
+                                ?: _uiState.value.query.takeIf { it.isNotBlank() }
+                                ?: _uiState.value.textMy.ifBlank { defaultTextMy }
+                            setQuery(targetKey, submit = true)
+                        } else {
+                            initHelpView()
+                        }
+                    }
+                }
+            } finally {
+                synchronized(stateLock) {
+                    applyingAiFix = false
+                }
             }
         }
     }
@@ -534,6 +653,12 @@ class BookSourceDebugScreenModel(
         }
     }
 }
+
+data class DebugAiFixSnapshot(
+    val bookSource: BookSource,
+    val logs: List<String>,
+    val capturedSources: Map<String, String>,
+)
 
 sealed interface BookSourceDebugUiEvent {
     data class Init(val sourceUrl: String?) : BookSourceDebugUiEvent

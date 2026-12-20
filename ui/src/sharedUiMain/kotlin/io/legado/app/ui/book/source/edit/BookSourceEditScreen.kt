@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.action_save
+import legado.ui.generated.resources.ai_source_assist_button
 import legado.ui.generated.resources.auto_indent
 import legado.ui.generated.resources.book_source_tutorial
 import legado.ui.generated.resources.book_type
@@ -79,6 +80,7 @@ import legado.ui.generated.resources.explore_cols
 import legado.ui.generated.resources.explore_item_style
 import legado.ui.generated.resources.explore_style
 import legado.ui.generated.resources.help
+import legado.ui.generated.resources.ic_ai_sparkle
 import legado.ui.generated.resources.ic_bug_report
 import legado.ui.generated.resources.ic_save
 import legado.ui.generated.resources.js_tutorial
@@ -297,6 +299,7 @@ data class BookSourceEditCallbacks(
     val onBack: () -> Unit = {},
     val onSave: () -> Unit = {},
     val onDebug: () -> Unit = {},
+    val onAiFix: () -> Unit = {},
     val onLogin: () -> Unit = {},
     val onSearch: () -> Unit = {},
     val onClearCookie: () -> Unit = {},
@@ -335,6 +338,15 @@ private val tabTitles = listOf(
 @Composable
 private fun EditActions(state: BookSourceEditState, callbacks: BookSourceEditCallbacks) {
     val colors = AppTheme.colors
+    if (state.ruleEditable) {
+        IconButton(onClick = callbacks.onAiFix) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_ai_sparkle),
+                contentDescription = stringResource(Res.string.ai_source_assist_button),
+                tint = colors.accent,
+            )
+        }
+    }
     IconButton(onClick = callbacks.onSave) {
         Icon(
             painter = painterResource(Res.drawable.ic_save),

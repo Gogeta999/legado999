@@ -335,4 +335,14 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     var welcomeShowIconDark by boolPref(PreferKey.welcomeShowIconDark, true)
     val enableWelcome by boolPref(PreferKey.enableWelcome, true)
 
+    var aiApiBaseUrl by nonNullStringPref(
+        PreferKey.aiApiBaseUrl,
+        AppConfigConstants.AI_API_BASE_URL_DEFAULT,
+    )
+    var aiApiKey by nonNullStringPref(PreferKey.aiApiKey, "")
+    var aiApiModel by nonNullStringPref(
+        PreferKey.aiApiModel,
+        AppConfigConstants.AI_API_MODEL_DEFAULT,
+    )
+
 }

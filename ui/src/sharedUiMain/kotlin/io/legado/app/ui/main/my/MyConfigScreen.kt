@@ -10,6 +10,8 @@ import io.legado.app.ui.compose.preference.switchPreference
 import io.legado.app.ui.compose.theme.AppTheme
 import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.about
+import legado.ui.generated.resources.ai_api_config
+import legado.ui.generated.resources.ai_api_config_desc
 import legado.ui.generated.resources.backup_restore
 import legado.ui.generated.resources.book_source
 import legado.ui.generated.resources.book_source_manage
@@ -18,6 +20,7 @@ import legado.ui.generated.resources.bookmark
 import legado.ui.generated.resources.dialog_preview
 import legado.ui.generated.resources.dialog_preview_summary
 import legado.ui.generated.resources.dict_rule
+import legado.ui.generated.resources.ic_ai_sparkle
 import legado.ui.generated.resources.ic_baseline_sort_24
 import legado.ui.generated.resources.ic_bookmark
 import legado.ui.generated.resources.ic_bug_report
@@ -125,6 +128,9 @@ fun MyConfigScreen(
     onMangaExtensionManage: (() -> Unit)? = null,
     // 影视源 TVBox 管理 (TvBoxService 未注册端 null, 条目隐藏)
     onTvBoxManage: (() -> Unit)? = null,
+    // AI 接口配置（位于 TVBox 源下方; null 时隐藏）
+    onAiApiConfig: (() -> Unit)? = null,
+    aiApiSummary: String? = null,
     // 弹窗预览 (仅桌面端提供入口, 其余端 null 时条目不渲染)
     onDialogPreview: (() -> Unit)? = null,
     // 网络服务开关是否显示 (未注册 WebServerPlatform 的端没有该服务, 条目隐藏)
@@ -157,6 +163,8 @@ fun MyConfigScreen(
     val summaryMangaExtension = stringResource(Res.string.manga_extension_desc)
     val titleTvBox = stringResource(Res.string.tvbox)
     val summaryTvBox = stringResource(Res.string.tvbox_desc)
+    val titleAiApiConfig = stringResource(Res.string.ai_api_config)
+    val summaryAiApiConfigDefault = stringResource(Res.string.ai_api_config_desc)
 
     // rememberPainter 是 @Composable，须在此层取值，不能在 LazyListScope 构建 lambda 内调用
     val iconTheme = painterResource(Res.drawable.ic_cfg_theme)
@@ -173,6 +181,7 @@ fun MyConfigScreen(
     val iconToolbox = painterResource(Res.drawable.ic_bug_report)
     val iconExtension = painterResource(Res.drawable.ic_extension)
     val iconVideo = painterResource(Res.drawable.ic_layout_video)
+    val iconAiConfig = painterResource(Res.drawable.ic_ai_sparkle)
     val iconAbout = painterResource(Res.drawable.ic_cfg_about)
     val titleDialogPreview = stringResource(Res.string.dialog_preview)
     val summaryDialogPreview = stringResource(Res.string.dialog_preview_summary)
@@ -240,6 +249,14 @@ fun MyConfigScreen(
                     summary = summaryTvBox,
                     icon = iconVideo,
                     onClick = { onTvBoxManage.invoke() },
+                )
+            }
+            if (onAiApiConfig != null) {
+                preference(
+                    title = titleAiApiConfig,
+                    summary = aiApiSummary ?: summaryAiApiConfigDefault,
+                    icon = iconAiConfig,
+                    onClick = { onAiApiConfig.invoke() },
                 )
             }
             preference(

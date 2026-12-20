@@ -8,22 +8,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import io.legado.app.data.entities.BookSource
+import io.legado.app.help.ai.AiBookSourceFixMode
 import io.legado.app.help.toast.Toasters
 import io.legado.app.ui.book.search.SearchTagItem
+import io.legado.app.ui.book.source.AiBookSourceFixDialog
 import io.legado.app.ui.book.source.debug.BookSourceDebugScreen
 import io.legado.app.ui.book.source.debug.BookSourceDebugScreenModel
 import io.legado.app.ui.book.source.debug.BookSourceDebugUiActions
 import io.legado.app.ui.book.source.debug.BookSourceDebugUiEvent
+import io.legado.app.ui.book.source.debug.DebugAiFixSnapshot
 import io.legado.app.ui.compose.component.AppSelectorDialog
+import io.legado.app.ui.compose.platform.AppBackHandler
 import io.legado.app.ui.root.AppNavigator
 import io.legado.app.ui.root.AppRoute
 import io.legado.app.ui.root.RouteEntry
+import io.legado.app.ui.root.RouteResultPayload
 import io.legado.app.ui.root.ScreenModelStore
 import io.legado.app.ui.widget.dialog.HelpDialog
 import io.legado.app.ui.widget.dialog.TextDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import legado.ui.generated.resources.Res
+import legado.ui.generated.resources.ai_source_fix_applied_debug
+import legado.ui.generated.resources.ai_source_fix_applied_redebug
+import legado.ui.generated.resources.ai_source_fix_apply_failed
 import legado.ui.generated.resources.book_src
 import legado.ui.generated.resources.content_src
 import legado.ui.generated.resources.debug_explore_error
@@ -31,6 +40,7 @@ import legado.ui.generated.resources.debug_explore_json_error
 import legado.ui.generated.resources.debug_fx_default
 import legado.ui.generated.resources.my
 import legado.ui.generated.resources.no_source_found
+import legado.ui.generated.resources.non_null_name_url
 import legado.ui.generated.resources.review_src
 import legado.ui.generated.resources.search_src
 import legado.ui.generated.resources.select_explore
@@ -69,6 +79,10 @@ fun BookSourceDebugRoute(
     val strReviewSrc = stringResource(Res.string.review_src)
     // 调试失败提示 (对照 app 端 toastOnUi(R.string.no_source_found))
     val noSourceFoundText = stringResource(Res.string.no_source_found)
+    val nonNullNameUrlText = stringResource(Res.string.non_null_name_url)
+    val strAiAppliedDebug = stringResource(Res.string.ai_source_fix_applied_debug)
+    val strAiAppliedRedebug = stringResource(Res.string.ai_source_fix_applied_redebug)
+    val strAiApplyFailedTemplate = stringResource(Res.string.ai_source_fix_apply_failed)
 
     val screenModel = screenModelStore.getOrCreateTyped(entry) {
         BookSourceDebugScreenModel(
@@ -98,12 +112,36 @@ fun BookSourceDebugRoute(
     // 其中 "html" 是 title 位置实参 —— 源码要看原文, 不做 HTML 渲染)
     var srcDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showHelp by remember { mutableStateOf(false) }
+    var aiFixSnapshot by remember { mutableStateOf<DebugAiFixSnapshot?>(null) }
+    var applyingAiFix by remember { mutableStateOf(false) }
+    var appliedAiSource by remember { mutableStateOf<BookSource?>(null) }
     val scope = rememberCoroutineScope()
+
+    val popWithLatestSource: () -> Unit = {
+        val updated = appliedAiSource
+        if (updated != null) {
+            navigator.pop(RouteResultPayload.BookSourceEdit(updated))
+        } else {
+            navigator.pop()
+        }
+    }
+
+    val backStack by navigator.backStack.collectAsState()
+    val isTopEntry = backStack.lastOrNull()?.id == entry.id
+    AppBackHandler(
+        enabled = isTopEntry &&
+            appliedAiSource != null &&
+            aiFixSnapshot == null &&
+            !showFxSelector &&
+            srcDialog == null &&
+            !showHelp,
+        onBack = popWithLatestSource,
+    )
 
     val actions = remember(navigator, screenModel) {
         object : BookSourceDebugUiActions {
             override fun onBack() {
-                navigator.pop()
+                popWithLatestSource()
             }
 
             override fun onQueryChange(text: String) {
@@ -202,6 +240,10 @@ fun BookSourceDebugRoute(
             override fun onRemoveTag(tag: SearchTagItem) {
                 screenModel.dispatch(BookSourceDebugUiEvent.RemoveTag(tag))
             }
+
+            override fun onOpenAiFix() {
+                aiFixSnapshot = screenModel.captureAiFixSnapshot()
+            }
         }
     }
 
@@ -243,5 +285,59 @@ fun BookSourceDebugRoute(
     // 帮助对话框 (对照 app 端 showHelp("debugHelp"))
     if (showHelp) {
         HelpDialog("debugHelp") { showHelp = false }
+    }
+
+    // AI 书源修复对话框（单次修复 + 人工看改动后应用）
+    aiFixSnapshot?.let { snapshot ->
+        AiBookSourceFixDialog(
+            bookSource = snapshot.bookSource,
+            mode = AiBookSourceFixMode.DEBUG_FIX,
+            debugLogs = snapshot.logs,
+            capturedSources = snapshot.capturedSources,
+            applying = applyingAiFix,
+            onApply = { patched ->
+                if (applyingAiFix) return@AiBookSourceFixDialog
+                applyingAiFix = true
+                screenModel.applyAiFixedSource(
+                    updated = patched,
+                    redebug = false,
+                    nonNullNameUrlMessage = nonNullNameUrlText,
+                ) { result ->
+                    applyingAiFix = false
+                    result.onSuccess { saved ->
+                        appliedAiSource = saved
+                        aiFixSnapshot = null
+                        Toasters.get().toast(strAiAppliedDebug)
+                    }.onFailure { err ->
+                        Toasters.get().toast(
+                            strAiApplyFailedTemplate.replace("%1\$s", err.message.orEmpty()),
+                        )
+                    }
+                }
+            },
+            onApplyAndRedebug = { patched ->
+                if (applyingAiFix) return@AiBookSourceFixDialog
+                applyingAiFix = true
+                screenModel.applyAiFixedSource(
+                    updated = patched,
+                    redebug = true,
+                    nonNullNameUrlMessage = nonNullNameUrlText,
+                ) { result ->
+                    applyingAiFix = false
+                    result.onSuccess { saved ->
+                        appliedAiSource = saved
+                        aiFixSnapshot = null
+                        Toasters.get().toast(strAiAppliedRedebug)
+                    }.onFailure { err ->
+                        Toasters.get().toast(
+                            strAiApplyFailedTemplate.replace("%1\$s", err.message.orEmpty()),
+                        )
+                    }
+                }
+            },
+            onDismiss = {
+                if (!applyingAiFix) aiFixSnapshot = null
+            },
+        )
     }
 }

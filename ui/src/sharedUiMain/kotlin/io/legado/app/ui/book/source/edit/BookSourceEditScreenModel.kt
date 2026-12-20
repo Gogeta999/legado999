@@ -46,6 +46,12 @@ class BookSourceEditScreenModel(
     /** 当前编辑的书源 (委托 shared.bookSource, Activity 只读访问组装表单)。 */
     val bookSource: BookSource? get() = shared.bookSource
 
+    /**
+     * AI 修复应用到编辑草稿时的基线副本（用于保留表单外字段如 `exploreScreen` / `updateTime`），
+     * 不改动 `shared.bookSource`、不写 DB，确保未保存退出检测与手动保存流程完整一致。
+     */
+    private var pendingDraftBase: BookSource? = null
+
     // 各 tab 实体列表 (对照 app 端 BookSourceEditActivity 的 ArrayList<EditEntity>)
     // 普通 MutableList: clear+add 原地重建, 本身不参与快照观察, 重建信号由 [entitiesVersion] 下发
     private val sourceEntities = mutableListOf<EditEntity>()
@@ -83,6 +89,7 @@ class BookSourceEditScreenModel(
     fun dispatch(event: BookSourceEditUiEvent) {
         when (event) {
             is BookSourceEditUiEvent.Init -> shared.initData(event.sourceUrl) {
+                pendingDraftBase = null
                 _state.update {
                     it.copy(
                         bookSource = shared.bookSource,
@@ -95,12 +102,28 @@ class BookSourceEditScreenModel(
                 event.onFinally()
             }
 
-            is BookSourceEditUiEvent.Save -> shared.save(event.source, event.onSuccess)
+            is BookSourceEditUiEvent.Save -> shared.save(event.source) { saved ->
+                pendingDraftBase = null
+                _state.update {
+                    it.copy(
+                        bookSource = saved,
+                        editType = saved.bookSourceType,
+                    )
+                }
+                event.onSuccess(saved)
+            }
 
             is BookSourceEditUiEvent.PasteSource -> shared.pasteSource { source ->
+                pendingDraftBase = source.copy()
                 // 对照 app 端 pasteSource { upSourceView(it) }: 粘贴成功后重建实体列表
                 upSourceView(source)
                 event.onSuccess(source)
+            }
+
+            is BookSourceEditUiEvent.ApplyAiFix -> {
+                pendingDraftBase = event.source.copy()
+                upSourceView(event.source)
+                event.onApplied(event.source)
             }
 
             is BookSourceEditUiEvent.ClearCookie -> shared.clearCookie(event.url)
@@ -132,10 +155,11 @@ class BookSourceEditScreenModel(
      * @return 组装后的 BookSource, 可传给 [BookSourceEditUiEvent.Save] / 平台能力
      */
     fun getSource(editState: BookSourceEditState): BookSource {
-        val source = shared.bookSource?.copy() ?: BookSource()
-        val searchRule = SearchRule()
-        val exploreRule = ExploreRule()
-        val bookInfoRule = BookInfoRule()
+        val base = pendingDraftBase ?: shared.bookSource
+        val source = base?.copy() ?: BookSource()
+        val searchRule = SearchRule(updateTime = base?.searchRule?.updateTime)
+        val exploreRule = ExploreRule(updateTime = base?.exploreRule?.updateTime)
+        val bookInfoRule = BookInfoRule(updateTime = base?.bookInfoRule?.updateTime)
         val tocRule = TocRule()
         val contentRule = ContentRule()
         val reviewRule = ReviewRule()
@@ -463,6 +487,12 @@ sealed interface BookSourceEditUiEvent {
 
     data class PasteSource(
         val onSuccess: (BookSource) -> Unit,
+    ) : BookSourceEditUiEvent
+
+    /** 将 AI 修复后的书源草稿回填到编辑表单（不落库，等待用户手动保存）。 */
+    data class ApplyAiFix(
+        val source: BookSource,
+        val onApplied: (BookSource) -> Unit,
     ) : BookSourceEditUiEvent
 
     data class ClearCookie(val url: String) : BookSourceEditUiEvent

@@ -281,6 +281,24 @@ interface AppConfigAccessor {
      */
     val doublePageHorizontal: String
         get() = PreferenceProviders.get().getString(PreferKey.doublePageHorizontal, "0")
+
+    // ---- AI 书源修复配置 (OpenAI 兼容接口; 默认实现直读 pref, 各端无需覆写) ----
+
+    /** AI API Base URL, 默认 Gemini OpenAI 兼容端点。 */
+    val aiApiBaseUrl: String
+        get() = PreferenceProviders.get()
+            .getString(PreferKey.aiApiBaseUrl, AppConfigConstants.AI_API_BASE_URL_DEFAULT)
+            .ifBlank { AppConfigConstants.AI_API_BASE_URL_DEFAULT }
+
+    /** AI API Key, 默认空串; 禁止写入日志。 */
+    val aiApiKey: String
+        get() = PreferenceProviders.get().getString(PreferKey.aiApiKey, "")
+
+    /** AI 模型名, 默认 gemini-2.5-flash。 */
+    val aiApiModel: String
+        get() = PreferenceProviders.get()
+            .getString(PreferKey.aiApiModel, AppConfigConstants.AI_API_MODEL_DEFAULT)
+            .ifBlank { AppConfigConstants.AI_API_MODEL_DEFAULT }
 }
 
 /**

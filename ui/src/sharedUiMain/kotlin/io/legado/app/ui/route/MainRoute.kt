@@ -100,6 +100,8 @@ import io.legado.app.ui.compose.platform.platformStatusBarPadding
 import io.legado.app.ui.compose.theme.AppTheme
 import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
 import io.legado.app.ui.compose.theme.LocalEInk
+import io.legado.app.ui.config.AiApiConfigDialog
+import io.legado.app.ui.config.rememberAiApiSummary
 import io.legado.app.ui.debug.DialogPreviewLaunchers
 import io.legado.app.ui.dialog.TextInputDialog
 import io.legado.app.ui.main.MainScreen
@@ -1434,6 +1436,8 @@ private fun MyTabContent(navigator: AppNavigator) {
     var showWebServiceMenu by remember { mutableStateOf(false) }
     // 对照 MyFragment.onCompatOptionsItemSelected: menu_help → showHelp("appHelp")
     var showAppHelp by remember { mutableStateOf(false) }
+    var showAiApiConfig by remember { mutableStateOf(false) }
+    val aiApiSummary = rememberAiApiSummary()
 
     Column(Modifier.fillMaxSize()) {
         // 顶栏 (对照 fragment_my_config.xml 的 TitleBar title=my + main_my.xml 的 help 图标);
@@ -1464,6 +1468,8 @@ private fun MyTabContent(navigator: AppNavigator) {
                     navigator.push(AppRoute.TvBox)
                 }
             },
+            onAiApiConfig = { showAiApiConfig = true },
+            aiApiSummary = aiApiSummary,
             onReplaceManage = { navigator.push(AppRoute.ReplaceRule) },
             onSourceFilterRuleManage = { navigator.push(AppRoute.SourceFilterRule) },
             onTxtTocRuleManage = { navigator.push(AppRoute.TxtTocRule) },
@@ -1480,6 +1486,10 @@ private fun MyTabContent(navigator: AppNavigator) {
     // 帮助对话框 (对照 MyFragment.showHelp("appHelp"))
     if (showAppHelp) {
         HelpDialog("appHelp") { showAppHelp = false }
+    }
+
+    if (showAiApiConfig) {
+        AiApiConfigDialog(onDismiss = { showAiApiConfig = false })
     }
 
     // web 服务长按菜单 (对照 app 端 selector: 复制地址 / 浏览器打开)

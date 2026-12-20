@@ -246,4 +246,9 @@ object PreferKey {
      * 关闭时回到各页面自己注册的按键式返回回调 (与本改动前一致)。
      */
     const val predictiveBack = "predictiveBack"
+
+    // AI 书源修复 (OpenAI 兼容接口) 配置; aiApiKey 随备份忽略 (见 BackupConfigShared.ignorePrefKeys)
+    const val aiApiBaseUrl = "aiApiBaseUrl"
+    const val aiApiKey = "aiApiKey"
+    const val aiApiModel = "aiApiModel"
 }

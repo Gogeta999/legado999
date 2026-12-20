@@ -1,14 +1,21 @@
 package io.legado.app.ui.book.source.debug
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +27,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.DropdownMenuItem
+import androidx.compose.material.Icon
+import androidx.compose.material.IconButton
+import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,11 +40,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.data.entities.rule.ExploreKind
@@ -48,9 +60,11 @@ import io.legado.app.ui.compose.component.OverflowMenu
 import io.legado.app.ui.compose.linkifyText
 import io.legado.app.ui.compose.theme.AppTheme
 import io.legado.app.ui.compose.theme.AppTheme.DesignTokens
+import io.legado.app.ui.compose.theme.LocalEInk
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import legado.ui.generated.resources.Res
+import legado.ui.generated.resources.ai_source_fix_button
 import legado.ui.generated.resources.book_src
 import legado.ui.generated.resources.content_src
 import legado.ui.generated.resources.debug_book_info_hint
@@ -60,6 +74,7 @@ import legado.ui.generated.resources.debug_search_hint
 import legado.ui.generated.resources.debug_source
 import legado.ui.generated.resources.debug_toc_hint
 import legado.ui.generated.resources.help
+import legado.ui.generated.resources.ic_ai_sparkle
 import legado.ui.generated.resources.refresh_explore
 import legado.ui.generated.resources.review_src
 import legado.ui.generated.resources.search_book_key
@@ -67,6 +82,7 @@ import legado.ui.generated.resources.search_src
 import legado.ui.generated.resources.search_tags
 import legado.ui.generated.resources.system
 import legado.ui.generated.resources.toc_src
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 // ===== state / actions =====
@@ -102,6 +118,8 @@ data class BookSourceDebugUiState(
     val tagSuggestions: List<SearchTagItem> = emptyList(),
     /** 已选调试标签 (显示名 + 值)。 */
     val selectedTags: List<SearchTagItem> = emptyList(),
+    /** 当前书源是否支持 AI 规则修复（虚拟插件源等不可编辑规则的源为 false）。 */
+    val canAiFix: Boolean = false,
 )
 
 /**
@@ -151,6 +169,9 @@ interface BookSourceDebugUiActions {
     /** 点选/移除 searchTags 建议标签; 默认空实现兼容旧宿主。 */
     fun onTagClick(tag: SearchTagItem) {}
     fun onRemoveTag(tag: SearchTagItem) {}
+
+    /** 打开 AI 书源修复对话框; 默认空实现兼容旧宿主。 */
+    fun onOpenAiFix() {}
 }
 
 // ===== BookSourceDebugScreen =====
@@ -218,7 +239,7 @@ fun BookSourceDebugScreen(
                     },
                 )
             },
-            actions = { DebugActions(actions) },
+            actions = { DebugActions(state, actions, focusManager) },
         )
         if (state.exploreOptions.isNotEmpty()) {
             ExploreOptionsRow(
@@ -230,6 +251,19 @@ fun BookSourceDebugScreen(
             )
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
+            val showFloatingAiPill = state.canAiFix &&
+                !state.helpVisible &&
+                !state.loading &&
+                state.logs.isNotEmpty()
+            val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
+            val layoutDirection = LocalLayoutDirection.current
+            val logContentPadding = PaddingValues(
+                start = navBarPadding.calculateStartPadding(layoutDirection),
+                top = navBarPadding.calculateTopPadding(),
+                end = navBarPadding.calculateEndPadding(layoutDirection),
+                bottom = navBarPadding.calculateBottomPadding() +
+                    if (showFloatingAiPill) 72.dp else 0.dp,
+            )
             // 调试日志流：SelectionContainer 包住整个列表, 选区可跨可见日志行延伸
             // (滚出屏幕未组合的行不参与复制/全选, SelectionContainer 官方语义)
             // - Text 内 LinkAnnotation.Url 短按打开链接, 与长按选择手势不冲突
@@ -240,7 +274,7 @@ fun BookSourceDebugScreen(
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     state = logListState,
-                    contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+                    contentPadding = logContentPadding,
                 ) {
                     items(state.logs) { item ->
                         val annotated = remember(item) { linkifyText(item, colors.accent) }
@@ -269,6 +303,18 @@ fun BookSourceDebugScreen(
                         .size(36.dp),
                 )
             }
+            if (showFloatingAiPill) {
+                AiFixFloatingPill(
+                    onClick = {
+                        focusManager.clearFocus()
+                        actions.onOpenAiFix()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(DesignTokens.spacingLg),
+                )
+            }
             if (state.helpVisible) {
                 HelpPanel(state, actions)
             }
@@ -279,8 +325,34 @@ fun BookSourceDebugScreen(
 // ===== 菜单 (对齐原 DebugActions) =====
 
 @Composable
-private fun DebugActions(actions: BookSourceDebugUiActions) {
+private fun DebugActions(
+    state: BookSourceDebugUiState,
+    actions: BookSourceDebugUiActions,
+    focusManager: FocusManager,
+) {
+    val colors = AppTheme.colors
+    if (state.canAiFix) {
+        IconButton(
+            onClick = {
+                focusManager.clearFocus()
+                actions.onOpenAiFix()
+            },
+        ) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_ai_sparkle),
+                contentDescription = stringResource(Res.string.ai_source_fix_button),
+                tint = colors.accent,
+            )
+        }
+    }
     OverflowMenu { dismiss ->
+        if (state.canAiFix) {
+            MenuItem(stringResource(Res.string.ai_source_fix_button)) {
+                dismiss()
+                focusManager.clearFocus()
+                actions.onOpenAiFix()
+            }
+        }
         MenuItem(stringResource(Res.string.search_src)) {
             dismiss(); actions.onShowSearchSrc()
         }
@@ -301,6 +373,46 @@ private fun DebugActions(actions: BookSourceDebugUiActions) {
         }
         MenuItem(stringResource(Res.string.help)) {
             dismiss(); actions.onShowHelp()
+        }
+    }
+}
+
+@Composable
+private fun AiFixFloatingPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AppTheme.colors
+    val eInk = LocalEInk.current
+    Surface(
+        modifier = modifier,
+        shape = DesignTokens.buttonShape,
+        color = if (eInk) Color.White else colors.fillet,
+        border = BorderStroke(
+            DesignTokens.strokeThin,
+            if (eInk) colors.accent else colors.accentBorder,
+        ),
+        elevation = if (eInk) 0.dp else 2.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .clickable(onClick = onClick)
+                .padding(horizontal = DesignTokens.spacingMd, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_ai_sparkle),
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(Res.string.ai_source_fix_button),
+                color = colors.accent,
+                fontSize = 13.5.sp,
+                fontWeight = DesignTokens.headingWeight,
+            )
         }
     }
 }
