@@ -69,6 +69,10 @@ class AiBookSourceService(
         return client.testConnection(config)
     }
 
+    suspend fun fetchModels(config: AiApiConfig = configLoader()): AiModelListResult {
+        return client.fetchModels(config)
+    }
+
     /**
      * 执行一次书源 AI 修复/辅助分析。
      *

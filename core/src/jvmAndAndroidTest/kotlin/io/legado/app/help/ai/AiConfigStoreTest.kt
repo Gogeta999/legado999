@@ -96,6 +96,10 @@ class AiConfigStoreTest {
             AiConfigStore.matchPreset("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
         )
         assertEquals(
+            AiApiConfig.PRESET_GEMINI,
+            AiConfigStore.matchPreset("https://generativelanguage.googleapis.com/v1beta/openai/models"),
+        )
+        assertEquals(
             AiApiConfig.PRESET_OPENAI,
             AiConfigStore.matchPreset("https://api.openai.com/v1/"),
         )
@@ -107,5 +111,15 @@ class AiConfigStoreTest {
             AiApiConfig.PRESET_CUSTOM,
             AiConfigStore.matchPreset("https://openrouter.ai/api/v1"),
         )
+    }
+
+    @Test
+    fun `Gemini 预设包含 gemini-helium 且保持默认模型向后兼容`() {
+        assertEquals("gemini-2.5-flash", AiApiConfig.DEFAULT_MODEL)
+        assertEquals("gemini-2.5-flash", AiApiConfig.PRESET_GEMINI.defaultModel)
+        assertEquals("gemini-helium", AiApiConfig.PRESET_GEMINI.suggestedModels.first())
+        assertTrue(AiApiConfig.PRESET_GEMINI.suggestedModels.contains("gemini-2.5-flash"))
+        assertTrue(AiApiConfig.PRESET_GEMINI.suggestedModels.contains("gemini-2.5-pro"))
+        assertTrue(AiApiConfig.PRESET_GEMINI.suggestedModels.contains("gemini-2.5-flash-lite"))
     }
 }

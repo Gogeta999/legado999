@@ -1148,6 +1148,16 @@
     <string name="ai_api_key_hide">隱藏 API Key</string>
     <string name="ai_api_model">模型名稱 (Model)</string>
     <string name="ai_api_suggested_models">常用模型</string>
+    <string name="ai_api_fetch_models">拉取模型</string>
+    <string name="ai_api_fetching_models">拉取中…</string>
+    <string name="ai_api_fetch_models_failed">拉取模型失敗</string>
+    <string name="ai_api_pick_fetched_models">從已拉取的 %1$d 個模型中選擇</string>
+    <string name="ai_api_model_picker_title">選擇模型</string>
+    <string name="ai_api_model_picker_count">共 %1$d 個模型</string>
+    <string name="ai_api_model_picker_count_latency">共 %1$d 個模型 · %2$d ms</string>
+    <string name="ai_api_model_picker_filtered_count">符合 %1$d / %2$d 個模型</string>
+    <string name="ai_api_model_picker_search_hint">搜尋模型（如 helium / flash / pro）…</string>
+    <string name="ai_api_model_picker_empty">沒有符合的模型</string>
     <string name="ai_api_test_connection">測試連線</string>
     <string name="ai_api_testing">測試中…</string>
     <string name="ai_api_test_success">連線成功（%1$d ms）· %2$s</string>

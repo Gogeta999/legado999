@@ -58,7 +58,12 @@ data class AiApiConfig(
             name = "Gemini",
             baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
             defaultModel = "gemini-2.5-flash",
-            suggestedModels = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"),
+            suggestedModels = listOf(
+                "gemini-helium",
+                "gemini-2.5-flash",
+                "gemini-2.5-pro",
+                "gemini-2.5-flash-lite",
+            ),
         )
 
         val PRESET_OPENAI = AiApiPreset(
@@ -137,7 +142,7 @@ object AiConfigStore {
         load(prefs).isConfigured
 
     /**
-     * 根据当前 [baseUrl] 匹配内置预设（末尾斜杠或 `/chat/completions` 不影响匹配），
+     * 根据当前 [baseUrl] 匹配内置预设（末尾斜杠、`/chat/completions` 或 `/models` 不影响匹配），
      * 未命中时返回 [AiApiConfig.PRESET_CUSTOM]。
      */
     fun matchPreset(baseUrl: String): AiApiPreset {
@@ -146,6 +151,7 @@ object AiConfigStore {
             .substringBefore('#')
             .trimEnd('/')
             .removeSuffix("/chat/completions")
+            .removeSuffix("/models")
             .trimEnd('/')
         return AiApiConfig.PRESETS.firstOrNull { preset ->
             preset.baseUrl.isNotEmpty() &&

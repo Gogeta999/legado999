@@ -1,6 +1,7 @@
 package io.legado.app.help.ai
 
 import io.legado.app.utils.parseToJsonElementLenient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -220,5 +221,351 @@ class OpenAiCompatClientTest {
         val cleanHtml = OpenAiCompatClient.sanitizeErrorMessage(htmlErr)
         assertFalse(cleanHtml.contains("<html>"))
         assertTrue(cleanHtml.contains("502 Bad Gateway"))
+    }
+
+    @Test
+    fun `规范化各类 OpenAI 兼容 models 接口 URL`() {
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/models",
+            OpenAiCompatClient.normalizeModelsUrl(
+                "https://generativelanguage.googleapis.com/v1beta/openai"
+            ),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/models",
+            OpenAiCompatClient.normalizeModelsUrl(
+                "https://generativelanguage.googleapis.com/v1beta/openai/"
+            ),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/models",
+            OpenAiCompatClient.normalizeModelsUrl(
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+            ),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/models",
+            OpenAiCompatClient.normalizeModelsUrl(
+                "https://generativelanguage.googleapis.com/v1beta/openai/models"
+            ),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/models",
+            OpenAiCompatClient.normalizeModelsUrl(
+                "https://generativelanguage.googleapis.com/v1beta/openai/models/"
+            ),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            OpenAiCompatClient.normalizeModelsUrl("https://api.openai.com/v1"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            OpenAiCompatClient.normalizeModelsUrl("https://api.openai.com/v1/"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            OpenAiCompatClient.normalizeModelsUrl("https://api.openai.com/v1/chat/completions"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            OpenAiCompatClient.normalizeModelsUrl("https://api.openai.com/v1/chat/completions/"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            OpenAiCompatClient.normalizeModelsUrl("https://api.openai.com/v1/models"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            OpenAiCompatClient.normalizeModelsUrl("https://api.openai.com"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            OpenAiCompatClient.normalizeModelsUrl("https://api.openai.com/"),
+        )
+        assertEquals(
+            "https://proxy.example.com/models",
+            OpenAiCompatClient.normalizeModelsUrl("https://proxy.example.com/chat/completions"),
+        )
+        assertEquals(
+            "https://my.proxy.test/v1/models?api-version=2024-06-01",
+            OpenAiCompatClient.normalizeModelsUrl(
+                "https://my.proxy.test/v1/chat/completions?api-version=2024-06-01"
+            ),
+        )
+        assertEquals(
+            "https://api.deepseek.com/v1/models",
+            OpenAiCompatClient.normalizeModelsUrl("HTTPS://api.deepseek.com/v1"),
+        )
+        assertEquals(
+            "http://127.0.0.1:11434/v1/models",
+            OpenAiCompatClient.normalizeModelsUrl("http://127.0.0.1:11434"),
+        )
+    }
+
+    @Test
+    fun `非法 Base URL 调用 normalizeModelsUrl 抛出 IllegalArgumentException`() {
+        val invalidUrls = listOf("", "   ", "api.openai.com/v1", "ftp://api.openai.com/v1", "https://")
+        for (url in invalidUrls) {
+            val failed = runCatching { OpenAiCompatClient.normalizeModelsUrl(url) }.isFailure
+            assertTrue("Expected failure for: '$url'", failed)
+        }
+    }
+
+    @Test
+    fun `fetchModels 解析 OpenAI 与 Gemini models 前缀并去重且允许 model 为空`() = runBlocking {
+        var capturedUrl = ""
+        var capturedHeaders: Map<String, String> = emptyMap()
+
+        val client = OpenAiCompatClient(
+            object : AiHttpTransport {
+                override suspend fun postJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    body: String,
+                    timeoutMs: Long,
+                ): AiHttpResponse = error("postJson should not be called")
+
+                override suspend fun getJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    timeoutMs: Long,
+                ): AiHttpResponse {
+                    capturedUrl = url
+                    capturedHeaders = headers
+                    return AiHttpResponse(
+                        code = 200,
+                        body = """
+                        {
+                          "object": "list",
+                          "data": [
+                            {"id": "models/gemini-helium", "object": "model"},
+                            {"id": "  models/gemini-2.5-flash  ", "object": "model"},
+                            {"id": "gemini-2.5-flash", "object": "model"},
+                            {"id": "models/", "object": "model"},
+                            {"id": "   ", "object": "model"},
+                            {"id": "models/gemini-2.5-pro", "object": "model"}
+                          ]
+                        }
+                        """.trimIndent(),
+                    )
+                }
+            },
+        )
+
+        val result = client.fetchModels(
+            AiApiConfig(
+                baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/",
+                apiKey = "AIzaSyFetchModelsUnitTest123456",
+                model = "   ",
+            ),
+        )
+
+        assertTrue(result.success)
+        assertNull(result.errorMessage)
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/models",
+            capturedUrl,
+        )
+        assertEquals("Bearer AIzaSyFetchModelsUnitTest123456", capturedHeaders["Authorization"])
+        assertEquals("application/json", capturedHeaders["Accept"])
+        assertEquals(
+            listOf("gemini-helium", "gemini-2.5-flash", "gemini-2.5-pro"),
+            result.models,
+        )
+    }
+
+    @Test
+    fun `fetchModels 兼容 models 数组与 name 字段回退并通过 Service 委托`() = runBlocking {
+        val client = OpenAiCompatClient(
+            object : AiHttpTransport {
+                override suspend fun postJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    body: String,
+                    timeoutMs: Long,
+                ): AiHttpResponse = error("postJson should not be called")
+
+                override suspend fun getJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    timeoutMs: Long,
+                ): AiHttpResponse = AiHttpResponse(
+                    code = 200,
+                    body = """
+                    {
+                      "models": [
+                        {"name": "models/gemini-helium"},
+                        {"name": "models/gemini-2.5-flash-lite"},
+                        {"name": "gemini-helium"}
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+            },
+        )
+        val service = AiBookSourceService(
+            client = client,
+            configLoader = {
+                AiApiConfig(
+                    baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+                    apiKey = "AIzaSyFallbackTest1234567890",
+                    model = "",
+                )
+            },
+        )
+
+        val result = service.fetchModels()
+        assertTrue(result.success)
+        assertEquals(listOf("gemini-helium", "gemini-2.5-flash-lite"), result.models)
+    }
+
+    @Test
+    fun `fetchModels 校验空 apiKey 与空或非法 baseUrl 时不发请求`() = runBlocking {
+        var called = false
+        val client = OpenAiCompatClient(
+            object : AiHttpTransport {
+                override suspend fun postJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    body: String,
+                    timeoutMs: Long,
+                ): AiHttpResponse {
+                    called = true
+                    return AiHttpResponse(200, "{}")
+                }
+
+                override suspend fun getJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    timeoutMs: Long,
+                ): AiHttpResponse {
+                    called = true
+                    return AiHttpResponse(200, "{}")
+                }
+            },
+        )
+
+        val noKey = client.fetchModels(AiApiConfig(apiKey = "   ", model = ""))
+        assertFalse(noKey.success)
+        assertFalse(called)
+        assertTrue(noKey.errorMessage!!.contains("API Key"))
+
+        val noUrl = client.fetchModels(AiApiConfig(baseUrl = "   ", apiKey = "sk-test-123456", model = ""))
+        assertFalse(noUrl.success)
+        assertFalse(called)
+        assertTrue(noUrl.errorMessage!!.contains("Base URL"))
+
+        val badUrl = client.fetchModels(AiApiConfig(baseUrl = "not-a-url", apiKey = "sk-test-123456", model = ""))
+        assertFalse(badUrl.success)
+        assertFalse(called)
+        assertTrue(badUrl.errorMessage!!.contains("http"))
+    }
+
+    @Test
+    fun `fetchModels 对 HTTP 错误与网络异常进行密钥脱敏并原样上抛取消异常`() = runBlocking {
+        val secretKey = "AIzaSySuperSecretFetchKey987654321"
+
+        // HTTP 401 + 泄漏 API Key / Bearer Token
+        val httpErrClient = OpenAiCompatClient(
+            object : AiHttpTransport {
+                override suspend fun postJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    body: String,
+                    timeoutMs: Long,
+                ): AiHttpResponse = error("unexpected")
+
+                override suspend fun getJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    timeoutMs: Long,
+                ): AiHttpResponse = AiHttpResponse(
+                    code = 401,
+                    body = """[{"error":{"message":"Invalid key $secretKey with Bearer tok_secret999"}}]""",
+                )
+            },
+        )
+        val httpFail = httpErrClient.fetchModels(AiApiConfig(apiKey = secretKey, model = ""))
+        assertFalse(httpFail.success)
+        assertTrue(httpFail.models.isEmpty())
+        val httpMsg = httpFail.errorMessage!!
+        assertTrue(httpMsg.contains("401"))
+        assertFalse("Must redact exact API key: $httpMsg", httpMsg.contains(secretKey))
+        assertFalse("Must redact Bearer token: $httpMsg", httpMsg.contains("tok_secret999"))
+
+        // 网络异常泄漏密钥
+        val netErrClient = OpenAiCompatClient(
+            object : AiHttpTransport {
+                override suspend fun postJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    body: String,
+                    timeoutMs: Long,
+                ): AiHttpResponse = error("unexpected")
+
+                override suspend fun getJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    timeoutMs: Long,
+                ): AiHttpResponse {
+                    throw RuntimeException("Connection timed out for $secretKey and sk-leaked1234567890")
+                }
+            },
+        )
+        val netFail = netErrClient.fetchModels(AiApiConfig(apiKey = secretKey, model = ""))
+        assertFalse(netFail.success)
+        val netMsg = netFail.errorMessage!!
+        assertFalse("Must redact exact API key: $netMsg", netMsg.contains(secretKey))
+        assertFalse("Must redact sk- key: $netMsg", netMsg.contains("sk-leaked1234567890"))
+
+        // 空模型列表返回失败提示
+        val emptyListClient = OpenAiCompatClient(
+            object : AiHttpTransport {
+                override suspend fun postJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    body: String,
+                    timeoutMs: Long,
+                ): AiHttpResponse = error("unexpected")
+
+                override suspend fun getJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    timeoutMs: Long,
+                ): AiHttpResponse = AiHttpResponse(code = 200, body = """{"data":[]}""")
+            },
+        )
+        val emptyRes = emptyListClient.fetchModels(AiApiConfig(apiKey = secretKey, model = ""))
+        assertFalse(emptyRes.success)
+        assertTrue(emptyRes.models.isEmpty())
+        assertTrue(emptyRes.errorMessage!!.isNotBlank())
+
+        // CancellationException 必须原样上抛
+        val cancelClient = OpenAiCompatClient(
+            object : AiHttpTransport {
+                override suspend fun postJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    body: String,
+                    timeoutMs: Long,
+                ): AiHttpResponse = error("unexpected")
+
+                override suspend fun getJson(
+                    url: String,
+                    headers: Map<String, String>,
+                    timeoutMs: Long,
+                ): AiHttpResponse {
+                    throw CancellationException("user cancelled fetch")
+                }
+            },
+        )
+        var cancelled = false
+        try {
+            cancelClient.fetchModels(AiApiConfig(apiKey = secretKey, model = ""))
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
     }
 }

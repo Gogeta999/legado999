@@ -1,5 +1,6 @@
 package io.legado.app.help.ai
 
+import io.legado.app.help.http.KmpHttpClient
 import io.legado.app.help.http.OkHttpClientProviders
 import io.legado.app.help.http.newCallResponse
 import io.legado.app.help.http.postJson
@@ -29,6 +30,14 @@ fun interface AiHttpTransport {
         body: String,
         timeoutMs: Long,
     ): AiHttpResponse
+
+    suspend fun getJson(
+        url: String,
+        headers: Map<String, String>,
+        timeoutMs: Long,
+    ): AiHttpResponse {
+        throw UnsupportedOperationException("getJson is not implemented by this AiHttpTransport")
+    }
 }
 
 data class AiHttpResponse(
@@ -59,6 +68,13 @@ data class AiConnectionTestResult(
     val errorMessage: String? = null,
 )
 
+data class AiModelListResult(
+    val success: Boolean,
+    val models: List<String> = emptyList(),
+    val latencyMs: Long = 0L,
+    val errorMessage: String? = null,
+)
+
 /**
  * AI 服务调用异常；[message] 已做凭据脱敏与可读格式化，可直接展示给用户。
  */
@@ -72,18 +88,22 @@ class AiServiceException(
  * 默认跨平台 HTTP 传输：委托 [OkHttpClientProviders] 并按请求放宽 read/call 超时。
  */
 object KmpAiHttpTransport : AiHttpTransport {
+    private fun buildClient(timeoutMs: Long): KmpHttpClient {
+        val effectiveTimeout = timeoutMs.coerceAtLeast(5_000L)
+        return OkHttpClientProviders.get().okHttpClient
+            .newBuilder()
+            .readTimeout(effectiveTimeout.milliseconds)
+            .callTimeout(effectiveTimeout.milliseconds)
+            .build()
+    }
+
     override suspend fun postJson(
         url: String,
         headers: Map<String, String>,
         body: String,
         timeoutMs: Long,
     ): AiHttpResponse {
-        val effectiveTimeout = timeoutMs.coerceAtLeast(5_000L)
-        val client = OkHttpClientProviders.get().okHttpClient
-            .newBuilder()
-            .readTimeout(effectiveTimeout.milliseconds)
-            .callTimeout(effectiveTimeout.milliseconds)
-            .build()
+        val client = buildClient(timeoutMs)
         val response = client.newCallResponse(retry = 0) {
             url(url)
             headers.forEach { (name, value) ->
@@ -93,6 +113,34 @@ object KmpAiHttpTransport : AiHttpTransport {
                 }
             }
             postJson(body)
+        }
+        return try {
+            val responseText = response.body.text("UTF-8")
+            AiHttpResponse(code = response.code, body = responseText)
+        } finally {
+            response.close()
+        }
+    }
+
+    override suspend fun getJson(
+        url: String,
+        headers: Map<String, String>,
+        timeoutMs: Long,
+    ): AiHttpResponse {
+        val client = buildClient(timeoutMs)
+        val response = client.newCallResponse(retry = 0) {
+            url(url)
+            var hasAccept = false
+            headers.forEach { (name, value) ->
+                if (name.equals("Accept", ignoreCase = true)) {
+                    hasAccept = true
+                }
+                header(name, value)
+            }
+            if (!hasAccept) {
+                header("Accept", "application/json")
+            }
+            get()
         }
         return try {
             val responseText = response.body.text("UTF-8")
@@ -259,6 +307,81 @@ class OpenAiCompatClient(
         }
     }
 
+    /**
+     * 从 OpenAI 兼容 `/models` 接口拉取可用模型列表。
+     *
+     * 不要求 [AiApiConfig.model] 非空；兼容标准 `{"data":[{"id":"..."}]}`
+     * 与 `{"models":[{"name":"..."}]}` 结构，并自动剥离 Gemini 常见的 `"models/"` 前缀。
+     * 协程取消 [CancellationException] 原样上抛，其余错误均脱敏返回。
+     */
+    suspend fun fetchModels(
+        config: AiApiConfig,
+        timeoutMs: Long = DEFAULT_TEST_TIMEOUT_MS,
+    ): AiModelListResult {
+        val trimmedKey = config.apiKey.trim()
+        if (trimmedKey.isEmpty()) {
+            return AiModelListResult(
+                success = false,
+                errorMessage = "请先填写 API Key",
+            )
+        }
+        val trimmedBaseUrl = config.baseUrl.trim()
+        if (trimmedBaseUrl.isEmpty()) {
+            return AiModelListResult(
+                success = false,
+                errorMessage = "请先填写 Base URL",
+            )
+        }
+        val endpoint = try {
+            normalizeModelsUrl(trimmedBaseUrl)
+        } catch (e: IllegalArgumentException) {
+            return AiModelListResult(
+                success = false,
+                errorMessage = sanitizeErrorMessage(e.message ?: "Base URL 格式无效", trimmedKey),
+            )
+        }
+
+        val headers = mapOf(
+            "Authorization" to "Bearer $trimmedKey",
+            "Accept" to "application/json",
+        )
+
+        val mark = TimeSource.Monotonic.markNow()
+        val httpResponse = try {
+            transport.getJson(
+                url = endpoint,
+                headers = headers,
+                timeoutMs = timeoutMs,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val elapsed = mark.elapsedNow().inWholeMilliseconds
+            return AiModelListResult(
+                success = false,
+                latencyMs = elapsed,
+                errorMessage = formatTransportFailure(e, trimmedKey),
+            )
+        }
+        val latencyMs = mark.elapsedNow().inWholeMilliseconds
+
+        if (!httpResponse.isSuccessful) {
+            val detail = extractApiErrorMessage(httpResponse.body)
+            val rawMessage = formatHttpError(httpResponse.code, detail)
+            return AiModelListResult(
+                success = false,
+                latencyMs = latencyMs,
+                errorMessage = sanitizeErrorMessage(rawMessage, trimmedKey),
+            )
+        }
+
+        return parseModelsResponse(
+            responseBody = httpResponse.body,
+            apiKey = trimmedKey,
+            latencyMs = latencyMs,
+        )
+    }
+
     private fun validateConfig(config: AiApiConfig) {
         if (config.apiKey.isBlank()) {
             throw AiServiceException("尚未配置 AI API Key，请先在设置中填写")
@@ -347,6 +470,102 @@ class OpenAiCompatClient(
         )
     }
 
+    private fun parseModelsResponse(
+        responseBody: String,
+        apiKey: String,
+        latencyMs: Long,
+    ): AiModelListResult {
+        if (responseBody.isBlank()) {
+            return AiModelListResult(
+                success = false,
+                latencyMs = latencyMs,
+                errorMessage = "AI 接口返回了空响应",
+            )
+        }
+        val parsed = try {
+            parseToJsonElementLenient(responseBody)
+        } catch (e: Throwable) {
+            return AiModelListResult(
+                success = false,
+                latencyMs = latencyMs,
+                errorMessage = sanitizeErrorMessage(
+                    "AI 响应不是有效 JSON: ${e.message ?: "解析失败"}",
+                    apiKey,
+                ),
+            )
+        }
+
+        val rawList: JsonArray = when (parsed) {
+            is JsonObject -> {
+                if (parsed["error"] != null && parsed["data"] == null && parsed["models"] == null) {
+                    val detail = extractErrorFromElement(parsed["error"]) ?: "服务返回错误"
+                    return AiModelListResult(
+                        success = false,
+                        latencyMs = latencyMs,
+                        errorMessage = sanitizeErrorMessage(detail, apiKey),
+                    )
+                }
+                (parsed["data"] as? JsonArray)
+                    ?: (parsed["models"] as? JsonArray)
+                    ?: return AiModelListResult(
+                        success = false,
+                        latencyMs = latencyMs,
+                        errorMessage = "AI 响应缺少模型列表字段 (data/models)",
+                    )
+            }
+            is JsonArray -> {
+                val firstObj = parsed.firstOrNull() as? JsonObject
+                if (firstObj != null && firstObj["error"] != null && firstObj["id"] == null && firstObj["name"] == null) {
+                    val detail = extractErrorFromElement(parsed) ?: "服务返回错误"
+                    return AiModelListResult(
+                        success = false,
+                        latencyMs = latencyMs,
+                        errorMessage = sanitizeErrorMessage(detail, apiKey),
+                    )
+                }
+                parsed
+            }
+            else -> {
+                return AiModelListResult(
+                    success = false,
+                    latencyMs = latencyMs,
+                    errorMessage = "AI 响应格式无效（期望 JSON 对象）",
+                )
+            }
+        }
+
+        val seen = LinkedHashSet<String>()
+        for (item in rawList) {
+            val rawId = when (item) {
+                is JsonObject -> {
+                    (item["id"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: (item["name"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                }
+                is JsonPrimitive -> item.takeIf { it.isString }?.contentOrNull
+                else -> null
+            } ?: continue
+            val normalized = normalizeModelId(rawId)
+            if (normalized.isNotEmpty()) {
+                seen.add(normalized)
+            }
+        }
+
+        if (seen.isEmpty()) {
+            return AiModelListResult(
+                success = false,
+                latencyMs = latencyMs,
+                errorMessage = "服务端未返回任何可用模型",
+            )
+        }
+
+        return AiModelListResult(
+            success = true,
+            models = seen.toList(),
+            latencyMs = latencyMs,
+            errorMessage = null,
+        )
+    }
+
     companion object {
         const val DEFAULT_COMPLETION_TIMEOUT_MS: Long = 90_000L
         const val DEFAULT_TEST_TIMEOUT_MS: Long = 25_000L
@@ -361,16 +580,13 @@ class OpenAiCompatClient(
         )
         private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
 
-        /**
-         * 规范化 OpenAI 兼容 Base URL 为完整 `/chat/completions` 地址。
-         *
-         * 规则：
-         * - 校验 `http://` 或 `https://` 协议；
-         * - 路径已以 `/chat/completions` 结尾（含保留查询串如 Azure `api-version`）则直接保留（去掉末尾多余 `/`）；
-         * - 仅域名/端口无路径（如 `https://api.openai.com`）则补 `/v1/chat/completions`；
-         * - 已有路径前缀（如 `/v1`、`/v1beta/openai`、`/api/v1`）则去尾斜杠后补 `/chat/completions`。
-         */
-        fun normalizeChatCompletionsUrl(rawBaseUrl: String): String {
+        private data class ParsedBaseUrl(
+            val origin: String,
+            val cleanPath: String,
+            val queryPart: String,
+        )
+
+        private fun parseBaseUrl(rawBaseUrl: String): ParsedBaseUrl {
             val trimmed = rawBaseUrl.trim()
             require(trimmed.isNotEmpty()) { "Base URL 不能为空" }
 
@@ -397,11 +613,57 @@ class OpenAiCompatClient(
             val origin = "$scheme://$authority"
             val rawPath = if (firstSlash < 0) "" else afterScheme.substring(firstSlash)
             val cleanPath = rawPath.trimEnd('/')
+            return ParsedBaseUrl(origin = origin, cleanPath = cleanPath, queryPart = queryPart)
+        }
 
+        private fun normalizeModelId(raw: String): String {
+            val trimmed = raw.trim()
+            val stripped = if (trimmed.startsWith("models/", ignoreCase = true)) {
+                trimmed.substring("models/".length)
+            } else {
+                trimmed
+            }
+            return stripped.trim()
+        }
+
+        /**
+         * 规范化 OpenAI 兼容 Base URL 为完整 `/chat/completions` 地址。
+         *
+         * 规则：
+         * - 校验 `http://` 或 `https://` 协议；
+         * - 路径已以 `/chat/completions` 结尾（含保留查询串如 Azure `api-version`）则直接保留（去掉末尾多余 `/`）；
+         * - 仅域名/端口无路径（如 `https://api.openai.com`）则补 `/v1/chat/completions`；
+         * - 已有路径前缀（如 `/v1`、`/v1beta/openai`、`/api/v1`）则去尾斜杠后补 `/chat/completions`。
+         */
+        fun normalizeChatCompletionsUrl(rawBaseUrl: String): String {
+            val (origin, cleanPath, queryPart) = parseBaseUrl(rawBaseUrl)
             return when {
                 cleanPath.endsWith("/chat/completions") -> "$origin$cleanPath$queryPart"
                 cleanPath.isEmpty() -> "$origin/v1/chat/completions$queryPart"
                 else -> "$origin$cleanPath/chat/completions$queryPart"
+            }
+        }
+
+        /**
+         * 规范化 OpenAI 兼容 Base URL 为完整 `/models` 地址。
+         *
+         * 规则：
+         * - 校验 `http://` 或 `https://` 协议；
+         * - 路径已以 `/models` 结尾则直接保留（去掉末尾多余 `/`）；
+         * - 路径以 `/chat/completions` 结尾则剥离 `/chat/completions` 后补 `/models`；
+         * - 仅域名/端口无路径（如 `https://api.openai.com`）则补 `/v1/models`；
+         * - 已有路径前缀（如 `/v1`、`/v1beta/openai`、`/api/v1`）则去尾斜杠后补 `/models`。
+         */
+        fun normalizeModelsUrl(rawBaseUrl: String): String {
+            val (origin, cleanPath, queryPart) = parseBaseUrl(rawBaseUrl)
+            return when {
+                cleanPath.endsWith("/models") -> "$origin$cleanPath$queryPart"
+                cleanPath.endsWith("/chat/completions") -> {
+                    val prefix = cleanPath.removeSuffix("/chat/completions").trimEnd('/')
+                    "$origin$prefix/models$queryPart"
+                }
+                cleanPath.isEmpty() -> "$origin/v1/models$queryPart"
+                else -> "$origin$cleanPath/models$queryPart"
             }
         }
 

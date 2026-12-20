@@ -1888,6 +1888,16 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="ai_api_key_hide">隐藏 API Key</string>
     <string name="ai_api_model">模型名称 (Model)</string>
     <string name="ai_api_suggested_models">常用模型</string>
+    <string name="ai_api_fetch_models">拉取模型</string>
+    <string name="ai_api_fetching_models">拉取中…</string>
+    <string name="ai_api_fetch_models_failed">拉取模型失败</string>
+    <string name="ai_api_pick_fetched_models">从已拉取的 %1$d 个模型中选择</string>
+    <string name="ai_api_model_picker_title">选择模型</string>
+    <string name="ai_api_model_picker_count">共 %1$d 个模型</string>
+    <string name="ai_api_model_picker_count_latency">共 %1$d 个模型 · %2$d ms</string>
+    <string name="ai_api_model_picker_filtered_count">匹配 %1$d / %2$d 个模型</string>
+    <string name="ai_api_model_picker_search_hint">搜索模型（如 helium / flash / pro）…</string>
+    <string name="ai_api_model_picker_empty">没有匹配的模型</string>
     <string name="ai_api_test_connection">测试连接</string>
     <string name="ai_api_testing">测试中…</string>
     <string name="ai_api_test_success">连接成功（%1$d ms）· %2$s</string>

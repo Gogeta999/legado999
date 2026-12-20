@@ -1822,6 +1822,16 @@
     <string name="ai_api_key_hide">Hide API Key</string>
     <string name="ai_api_model">Model</string>
     <string name="ai_api_suggested_models">Suggested models</string>
+    <string name="ai_api_fetch_models">Fetch models</string>
+    <string name="ai_api_fetching_models">Fetching…</string>
+    <string name="ai_api_fetch_models_failed">Failed to fetch models</string>
+    <string name="ai_api_pick_fetched_models">Pick from %1$d fetched models</string>
+    <string name="ai_api_model_picker_title">Select model</string>
+    <string name="ai_api_model_picker_count">%1$d models</string>
+    <string name="ai_api_model_picker_count_latency">%1$d models · %2$d ms</string>
+    <string name="ai_api_model_picker_filtered_count">Showing %1$d of %2$d</string>
+    <string name="ai_api_model_picker_search_hint">Filter models (e.g. helium, flash, pro)…</string>
+    <string name="ai_api_model_picker_empty">No matching models</string>
     <string name="ai_api_test_connection">Test connection</string>
     <string name="ai_api_testing">Testing…</string>
     <string name="ai_api_test_success">Connected (%1$d ms) · %2$s</string>
