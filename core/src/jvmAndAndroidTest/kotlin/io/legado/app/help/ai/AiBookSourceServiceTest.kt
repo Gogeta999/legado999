@@ -116,6 +116,7 @@ class AiBookSourceServiceTest {
         assertTrue(payload.contains("实际类型可能为 视频 (4)"))
         assertTrue(payload.contains("source.getLoginInfoMap()"))
         assertTrue(payload.contains("java.startBrowserAwait"))
+        assertTrue(payload.contains("Android 普通书源请求已有 Cloudflare 验证会话处理"))
         assertEquals(BookSourceType.video, result.patchedSource.bookSourceType)
         assertEquals("/login", result.patchedSource.loginUrl)
         assertEquals("result;", result.patchedSource.loginCheckJs)

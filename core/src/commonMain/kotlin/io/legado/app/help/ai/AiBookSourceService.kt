@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 internal val AI_SOURCE_CAPABILITIES_PROMPT = """
 【书源登录、请求及动态渲染能力】
 - 可新增或修改 `enabledCookieJar`、`header`、`concurrentRate`、`loginUrl`、`loginUi`、`loginCheckJs`、`jsLib`、`coverDecodeJs`，并与各阶段解析规则一起修复。使用 `enabledCookieJar: true` 保持站点会话。
+- Legado999 的 Android 普通书源请求已有 Cloudflare 验证会话处理与 Cookie 同步能力。请依据当前响应判断是否还需要人工验证；用户完成验证并已得到正常页面时，直接解析该页面，复用会话，避免多余的验证窗口或重复加载。
 - `loginUrl` 可填写登录页 URL 或 `<js>...</js>`/`@js:` 脚本。自定义登录表单需要在脚本中实现 `function login()`，表单 `loginUi` 为 JSON 数组，例如 `[{"name":"username","type":"text"},{"name":"password","type":"password"}]`，也支持 `select`、`toggle`、`button`、`title`。
 - 登录 JS 可通过 `source.getLoginInfoMap()` 获取用户输入，`source.putLoginInfo(JSON.stringify(info))` 保存用户登录信息，`source.putLoginHeader(JSON.stringify(headers))` 保存登录请求头，`source.getLoginHeaderMap()` 读取登录头，`source.getHeaderMap(true)` 合并默认头与登录头。按真实登录接口编写，由用户提供凭据。
 - `loginCheckJs` 在响应后运行，`result` 是 StrResponse，可读取 `result.body()`、`result.code()`、`result.url()`。有效响应应返回 `result` 或重请求得到的 StrResponse。必要时让用户在内置浏览器完成登录/验证，可调用 `java.startBrowserAwait(url, title, false)` 等待并返回页面，或调用 `java.connect(url)` 重取。检测登录失效时只在有明确证据、需要交互时打开页面，避免正常响应反复弹窗。
