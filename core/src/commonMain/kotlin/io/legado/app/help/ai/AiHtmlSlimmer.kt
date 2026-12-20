@@ -30,8 +30,112 @@ object AiHtmlSlimmer {
     private val SPACE_AROUND_NEWLINE_REGEX = Regex("""[ \t]*\n[ \t]*""")
 
     const val DEFAULT_MAX_SOURCE_CHARS = 8_000
+    const val DEFAULT_MAX_HOMEPAGE_CHARS = 9_000
     const val DEFAULT_MAX_TOTAL_SOURCES_CHARS = 22_000
     const val DEFAULT_MAX_LOGS_CHARS = 6_000
+
+    /**
+     * 瘦身站点首页响应，供“按网址自动生成书源”阶段 1 分析使用。
+     *
+     * 除常规 HTML 去噪外，在页面超长需截断时优先保活 `<title>`、`<meta>`、`<form>`（含搜索 `<input>`）
+     * 与 `<nav>` 片段，避免关键搜索表单被截断在中段省略区，同时保留正文头部与尾部的书籍 `<a href>` 链接。
+     */
+    fun slimHomepageHtml(raw: String, maxChars: Int = DEFAULT_MAX_HOMEPAGE_CHARS): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val effectiveMax = maxChars.coerceAtLeast(400)
+
+        if (looksLikeJson(trimmed)) {
+            return slimCapturedSource(trimmed, effectiveMax)
+        }
+        if (!looksLikeHtml(trimmed)) {
+            return truncateHeadAndTail(collapseWhitespace(trimmed), effectiveMax)
+        }
+
+        val slimmed = slimHtml(trimmed)
+        if (slimmed.length <= effectiveMax) return slimmed
+
+        val forms = extractTagBlocks(slimmed, tagName = "form", maxBlocks = 4, maxTotalChars = 2_400)
+        val navs = extractTagBlocks(slimmed, tagName = "nav", maxBlocks = 2, maxTotalChars = 1_400)
+
+        // 先按常规头尾截断估算可见区域，再补充被截掉的关键表单/导航块
+        val prelimBody = truncateHeadAndTail(slimmed, effectiveMax, headRatio = 0.78)
+        val missingSnippets = buildList {
+            for (form in forms) {
+                if (form !in prelimBody) add(form)
+            }
+            for (nav in navs) {
+                if (nav !in prelimBody) add(nav)
+            }
+        }
+        if (missingSnippets.isEmpty()) return prelimBody
+
+        val highlighted = buildString {
+            append("<!-- 关键表单与导航片段 -->\n")
+            for (snippet in missingSnippets) {
+                append(snippet)
+                append('\n')
+            }
+        }.trim()
+        val highlightedCap = (effectiveMax * 0.4).toInt().coerceAtLeast(300)
+        val trimmedHighlight = if (highlighted.length > highlightedCap) {
+            highlighted.take(highlightedCap)
+        } else {
+            highlighted
+        }
+        val remainingBudget = (effectiveMax - trimmedHighlight.length - 32).coerceAtLeast(240)
+        val bodyPart = truncateHeadAndTail(slimmed, remainingBudget, headRatio = 0.78)
+        return "$trimmedHighlight\n<!-- 首页主体片段 -->\n$bodyPart"
+    }
+
+    /**
+     * 线性扫描提取指定配对标签块（无正则回溯，iOS/OHOS Native 安全）。
+     */
+    internal fun extractTagBlocks(
+        html: String,
+        tagName: String,
+        maxBlocks: Int,
+        maxTotalChars: Int,
+    ): List<String> {
+        if (html.isEmpty() || maxBlocks <= 0 || maxTotalChars <= 0) return emptyList()
+        val openPrefix = "<$tagName"
+        val closeTag = "</$tagName>"
+        val blocks = mutableListOf<String>()
+        var total = 0
+        var pos = 0
+
+        while (pos < html.length && blocks.size < maxBlocks && total < maxTotalChars) {
+            val start = html.indexOf(openPrefix, startIndex = pos, ignoreCase = true)
+            if (start < 0) break
+            val nextIdx = start + openPrefix.length
+            if (nextIdx < html.length) {
+                val boundary = html[nextIdx]
+                val validBoundary = boundary == '>' || boundary == '/' || boundary.isWhitespace()
+                if (!validBoundary) {
+                    pos = nextIdx
+                    continue
+                }
+            }
+            val endStart = html.indexOf(closeTag, startIndex = nextIdx, ignoreCase = true)
+            if (endStart < 0) break
+            val end = endStart + closeTag.length
+            val rawBlock = html.substring(start, end).trim()
+            if (rawBlock.isNotEmpty()) {
+                val remaining = maxTotalChars - total
+                val kept = if (rawBlock.length <= remaining) {
+                    rawBlock
+                } else if (remaining >= 80) {
+                    rawBlock.take(remaining - 3) + "..."
+                } else {
+                    break
+                }
+                blocks.add(kept)
+                total += kept.length
+            }
+            pos = end
+        }
+        return blocks
+    }
 
     /**
      * 瘦身单段抓取响应（自动识别 JSON / HTML / 纯文本）。

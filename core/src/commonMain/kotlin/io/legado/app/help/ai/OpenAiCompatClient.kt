@@ -701,7 +701,8 @@ class OpenAiCompatClient(
             return !(lower == "deepseek-reasoner" ||
                 lower.startsWith("o1") ||
                 lower.startsWith("o3") ||
-                lower.startsWith("o4"))
+                lower.startsWith("o4") ||
+                lower.startsWith("gpt-5"))
         }
 
         internal fun extractApiErrorMessage(responseBody: String): String? {

@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.action_save
 import legado.ui.generated.resources.ai_source_assist_button
+import legado.ui.generated.resources.ai_source_gen_edit_menu
 import legado.ui.generated.resources.auto_indent
 import legado.ui.generated.resources.book_source_tutorial
 import legado.ui.generated.resources.book_type
@@ -300,6 +301,7 @@ data class BookSourceEditCallbacks(
     val onSave: () -> Unit = {},
     val onDebug: () -> Unit = {},
     val onAiFix: () -> Unit = {},
+    val onAiGenerate: () -> Unit = {},
     val onLogin: () -> Unit = {},
     val onSearch: () -> Unit = {},
     val onClearCookie: () -> Unit = {},
@@ -376,6 +378,11 @@ private fun EditActions(state: BookSourceEditState, callbacks: BookSourceEditCal
                 dismiss(); callbacks.onHelp("jsHelp")
             }
         } else {
+            if (state.ruleEditable) {
+                MenuItem(stringResource(Res.string.ai_source_gen_edit_menu)) {
+                    dismiss(); callbacks.onAiGenerate()
+                }
+            }
             if (hasLogin) {
                 MenuItem(stringResource(Res.string.login)) { dismiss(); callbacks.onLogin() }
             }

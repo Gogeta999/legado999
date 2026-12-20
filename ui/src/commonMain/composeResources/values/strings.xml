@@ -1809,7 +1809,7 @@
 
     <!-- AI API config -->
     <string name="ai_api_config">AI API settings</string>
-    <string name="ai_api_config_desc">OpenAI-compatible API for AI book source repair</string>
+    <string name="ai_api_config_desc">OpenAI-compatible API for AI book source generation &amp; repair</string>
     <string name="ai_api_config_unconfigured">API Key not configured (Gemini / OpenAI / DeepSeek)</string>
     <string name="ai_api_config_configured_summary">Configured · %1$s · %2$s</string>
     <string name="ai_api_preset_label">Provider preset</string>
@@ -1892,4 +1892,57 @@
     <string name="ai_source_fix_src_toc">TOC</string>
     <string name="ai_source_fix_src_content">Content</string>
     <string name="ai_source_fix_src_review">Review</string>
+
+    <!-- AI auto-generate book source -->
+    <string name="ai_source_gen_entry">AI Generate Book Source</string>
+    <string name="ai_source_gen_edit_menu">AI Generate from URL</string>
+    <string name="ai_source_gen_title">AI Auto-Generate Book Source</string>
+    <string name="ai_source_gen_not_configured_desc">Configure an OpenAI-compatible API Key (Gemini / OpenAI / DeepSeek, etc.) first. You will return right here without losing your entered URL or hints.</string>
+    <string name="ai_source_gen_intro_tip">Enter a website URL. AI will analyze the homepage and self-verify Search → Book Info → TOC → Content rules step by step.</string>
+    <string name="ai_source_gen_edit_tip">Applies the generated source into the current editor draft without saving to the database until you tap Save.</string>
+    <string name="ai_source_gen_url_label">Website URL</string>
+    <string name="ai_source_gen_url_placeholder">https://example.com</string>
+    <string name="ai_source_gen_paste">Paste</string>
+    <string name="ai_source_gen_clipboard_empty">Clipboard is empty</string>
+    <string name="ai_source_gen_url_invalid">Please enter a valid http:// or https:// website URL</string>
+    <string name="ai_source_gen_keyword_label">Test search keyword (optional)</string>
+    <string name="ai_source_gen_keyword_placeholder">Leave blank to auto-extract a book title from the homepage</string>
+    <string name="ai_source_gen_hint_label">Extra hint (optional)</string>
+    <string name="ai_source_gen_hint_placeholder">e.g. Manga site, Traditional Chinese, requires POST search…</string>
+    <string name="ai_source_gen_start">Start AI Generation</string>
+    <string name="ai_source_gen_running_header">Generating &amp; verifying rules…</string>
+    <string name="ai_source_gen_cancel">Abort generation</string>
+    <string name="ai_source_gen_stage_home">1. Homepage Analysis</string>
+    <string name="ai_source_gen_stage_search">2. Search Rule</string>
+    <string name="ai_source_gen_stage_book_info">3. Book Info Rule</string>
+    <string name="ai_source_gen_stage_toc">4. TOC Rule</string>
+    <string name="ai_source_gen_stage_content">5. Content Rule</string>
+    <string name="ai_source_gen_status_pending">Pending</string>
+    <string name="ai_source_gen_status_running">Running</string>
+    <string name="ai_source_gen_status_passed">Passed</string>
+    <string name="ai_source_gen_status_warning">Warning</string>
+    <string name="ai_source_gen_status_failed">Failed</string>
+    <string name="ai_source_gen_status_skipped">Skipped</string>
+    <string name="ai_source_gen_result_passed_count">%1$d/%2$d stages passed</string>
+    <string name="ai_source_gen_total_latency">Total %1$s</string>
+    <string name="ai_source_gen_sample_title">Verified Sample Preview</string>
+    <string name="ai_source_gen_sample_book">Book: %1$s</string>
+    <string name="ai_source_gen_sample_author">Author: %1$s</string>
+    <string name="ai_source_gen_sample_chapters">Chapters: %1$d</string>
+    <string name="ai_source_gen_sample_content">Content snippet</string>
+    <string name="ai_source_gen_stages_title">5-Stage Verification Breakdown</string>
+    <string name="ai_source_gen_warnings_title">Notes &amp; Warnings</string>
+    <string name="ai_source_gen_json_preview_title">Generated BookSource JSON</string>
+    <string name="ai_source_gen_json_expand">Expand</string>
+    <string name="ai_source_gen_json_collapse">Collapse</string>
+    <string name="ai_source_gen_copy_json">Copy JSON</string>
+    <string name="ai_source_gen_json_copied">BookSource JSON copied</string>
+    <string name="ai_source_gen_regenerate">Regenerate</string>
+    <string name="ai_source_gen_save">Save Source</string>
+    <string name="ai_source_gen_save_and_edit">Save &amp; Edit</string>
+    <string name="ai_source_gen_apply_edit">Apply to Editor</string>
+    <string name="ai_source_gen_saved_toast">Saved AI-generated source: %1$s</string>
+    <string name="ai_source_gen_applied_edit_toast">Applied generated source to editor—review and save when ready</string>
+    <string name="ai_source_gen_save_failed">Failed to save source: %1$s</string>
+    <string name="ai_source_gen_failed">AI source generation failed</string>
 </resources>

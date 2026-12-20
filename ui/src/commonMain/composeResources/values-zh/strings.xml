@@ -1875,7 +1875,7 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
 
     <!-- AI 接口配置 -->
     <string name="ai_api_config">AI 接口配置</string>
-    <string name="ai_api_config_desc">配置 OpenAI 兼容接口，用于 AI 辅助修复书源</string>
+    <string name="ai_api_config_desc">配置 OpenAI 兼容接口，用于 AI 自动生成与辅助修复书源</string>
     <string name="ai_api_config_unconfigured">未配置 API Key（支持 Gemini / OpenAI / DeepSeek）</string>
     <string name="ai_api_config_configured_summary">已配置 · %1$s · %2$s</string>
     <string name="ai_api_preset_label">服务商预设</string>
@@ -1958,4 +1958,57 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="ai_source_fix_src_toc">目录页</string>
     <string name="ai_source_fix_src_content">正文页</string>
     <string name="ai_source_fix_src_review">段评</string>
+
+    <!-- AI 自动生成书源 -->
+    <string name="ai_source_gen_entry">AI 生成书源</string>
+    <string name="ai_source_gen_edit_menu">AI 按网址生成</string>
+    <string name="ai_source_gen_title">AI 自动生成书源</string>
+    <string name="ai_source_gen_not_configured_desc">请先填写 OpenAI 兼容 API Key（支持 Gemini / OpenAI / DeepSeek 等），保存后将直接返回当前弹窗继续生成，不会丢失已填写的网址和说明。</string>
+    <string name="ai_source_gen_intro_tip">输入目标网站网址，AI 将自动分析站点结构，并按「首页 → 搜索 → 详情 → 目录 → 正文」五步实时抓包自校验生成可用书源。</string>
+    <string name="ai_source_gen_edit_tip">生成完成后将回填到当前编辑草稿，确认无误后再手动点击保存，不会直接写入数据库。</string>
+    <string name="ai_source_gen_url_label">网站网址 (URL)</string>
+    <string name="ai_source_gen_url_placeholder">https://example.com</string>
+    <string name="ai_source_gen_paste">粘贴</string>
+    <string name="ai_source_gen_clipboard_empty">剪贴板为空</string>
+    <string name="ai_source_gen_url_invalid">请输入有效的 http:// 或 https:// 网站网址</string>
+    <string name="ai_source_gen_keyword_label">测试搜索词（可选）</string>
+    <string name="ai_source_gen_keyword_placeholder">留空则自动从首页提取书名测试</string>
+    <string name="ai_source_gen_hint_label">补充说明（可选）</string>
+    <string name="ai_source_gen_hint_placeholder">如：漫画站、繁体站、需要 POST 搜索、GBK 编码…</string>
+    <string name="ai_source_gen_start">开始 AI 生成</string>
+    <string name="ai_source_gen_running_header">正在生成并自校验书源…</string>
+    <string name="ai_source_gen_cancel">取消生成</string>
+    <string name="ai_source_gen_stage_home">1. 首页分析</string>
+    <string name="ai_source_gen_stage_search">2. 搜索规则</string>
+    <string name="ai_source_gen_stage_book_info">3. 详情规则</string>
+    <string name="ai_source_gen_stage_toc">4. 目录规则</string>
+    <string name="ai_source_gen_stage_content">5. 正文规则</string>
+    <string name="ai_source_gen_status_pending">等待中</string>
+    <string name="ai_source_gen_status_running">进行中</string>
+    <string name="ai_source_gen_status_passed">已通过</string>
+    <string name="ai_source_gen_status_warning">警告</string>
+    <string name="ai_source_gen_status_failed">失败</string>
+    <string name="ai_source_gen_status_skipped">已跳过</string>
+    <string name="ai_source_gen_result_passed_count">%1$d/%2$d 阶段通过</string>
+    <string name="ai_source_gen_total_latency">总耗时 %1$s</string>
+    <string name="ai_source_gen_sample_title">实测样本预览</string>
+    <string name="ai_source_gen_sample_book">测试书籍：%1$s</string>
+    <string name="ai_source_gen_sample_author">作者：%1$s</string>
+    <string name="ai_source_gen_sample_chapters">目录章节：%1$d 章</string>
+    <string name="ai_source_gen_sample_content">正文片段</string>
+    <string name="ai_source_gen_stages_title">五阶段校验明细</string>
+    <string name="ai_source_gen_warnings_title">注意事项与警告</string>
+    <string name="ai_source_gen_json_preview_title">生成的书源 JSON 预览</string>
+    <string name="ai_source_gen_json_expand">展开</string>
+    <string name="ai_source_gen_json_collapse">收起</string>
+    <string name="ai_source_gen_copy_json">复制 JSON</string>
+    <string name="ai_source_gen_json_copied">已复制书源 JSON</string>
+    <string name="ai_source_gen_regenerate">重新生成</string>
+    <string name="ai_source_gen_save">保存书源</string>
+    <string name="ai_source_gen_save_and_edit">保存并编辑</string>
+    <string name="ai_source_gen_apply_edit">应用到编辑器</string>
+    <string name="ai_source_gen_saved_toast">已保存 AI 生成书源：%1$s</string>
+    <string name="ai_source_gen_applied_edit_toast">已将生成的书源填入编辑表单，请检查后点击保存</string>
+    <string name="ai_source_gen_save_failed">保存书源失败：%1$s</string>
+    <string name="ai_source_gen_failed">AI 生成书源失败</string>
 </resources>

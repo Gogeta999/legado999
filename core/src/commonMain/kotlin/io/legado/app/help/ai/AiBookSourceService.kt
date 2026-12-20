@@ -63,6 +63,10 @@ data class AiBookSourceFixResult(
 class AiBookSourceService(
     private val client: OpenAiCompatClient = OpenAiCompatClient(),
     private val configLoader: () -> AiApiConfig = { AiConfigStore.load() },
+    private val generator: AiBookSourceGenerator = AiBookSourceGenerator(
+        client = client,
+        configLoader = configLoader,
+    ),
 ) {
 
     suspend fun testConnection(config: AiApiConfig = configLoader()): AiConnectionTestResult {
@@ -71,6 +75,24 @@ class AiBookSourceService(
 
     suspend fun fetchModels(config: AiApiConfig = configLoader()): AiModelListResult {
         return client.fetchModels(config)
+    }
+
+    /**
+     * 执行 5 阶段自校验 AI 按网址自动生成书源流程（不自动落库，交由用户确认保存或编辑）。
+     *
+     * 通过 [onProgress] 实时推送各阶段快照；协程取消 [CancellationException] 原样上抛，
+     * 所有失败与警告消息均已脱敏（绝不泄漏 API Key）。
+     */
+    suspend fun generateBookSource(
+        request: AiBookSourceGenerateRequest,
+        config: AiApiConfig = configLoader(),
+        onProgress: (List<AiGenerateStageState>) -> Unit = {},
+    ): Result<AiBookSourceGenerateResult> {
+        return generator.generate(
+            request = request,
+            config = config,
+            onProgress = onProgress,
+        )
     }
 
     /**

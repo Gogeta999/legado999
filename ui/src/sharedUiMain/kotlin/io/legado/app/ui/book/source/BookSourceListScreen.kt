@@ -63,6 +63,7 @@ import io.legado.app.utils.toStringArray
 import kotlinx.coroutines.flow.first
 import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.add_book_source
+import legado.ui.generated.resources.ai_source_gen_entry
 import legado.ui.generated.resources.book_source
 import legado.ui.generated.resources.cancel
 import legado.ui.generated.resources.debug
@@ -78,6 +79,7 @@ import legado.ui.generated.resources.enabled_explore
 import legado.ui.generated.resources.group_manage
 import legado.ui.generated.resources.group_sources_by_domain
 import legado.ui.generated.resources.help
+import legado.ui.generated.resources.ic_ai_sparkle
 import legado.ui.generated.resources.ic_edit
 import legado.ui.generated.resources.ic_groups
 import legado.ui.generated.resources.ic_more_vert
@@ -324,6 +326,7 @@ data class BookSourceListCallbacks(
     val onDelSelection: () -> Unit = {},
     val onCancelCheckSource: () -> Unit = {},
     val onAddBookSource: () -> Unit = {},
+    val onAiGenerateBookSource: () -> Unit = {},
     val onImportLocal: () -> Unit = {},
     val onImportOnline: () -> Unit = {},
     val onGroupManage: () -> Unit = {},
@@ -356,12 +359,21 @@ private fun BookSourceActions(state: BookSourceListState, callbacks: BookSourceL
     val strDisabledExplore = stringResource(Res.string.disabled_explore)
     val strGroupManage = stringResource(Res.string.group_manage)
     val strAddBookSource = stringResource(Res.string.add_book_source)
+    val strAiGenerateBookSource = stringResource(Res.string.ai_source_gen_entry)
     val strImportLocal = stringResource(Res.string.import_local)
     val strImportOnline = stringResource(Res.string.import_on_line)
     val strGroupSourcesByDomain = stringResource(Res.string.group_sources_by_domain)
     val strShowSourceIcon = stringResource(Res.string.show_source_icon)
     val strHelp = stringResource(Res.string.help)
 
+    // AI 按网址自动生成书源快捷入口
+    IconButton(onClick = callbacks.onAiGenerateBookSource) {
+        Icon(
+            painter = painterResource(Res.drawable.ic_ai_sparkle),
+            contentDescription = strAiGenerateBookSource,
+            tint = colors.accent,
+        )
+    }
     // 排序菜单 (降序开关 + 单选各排序方式 + 按域名分组开关)
     Box {
         IconButton(onClick = { showSort = true }) {
@@ -409,6 +421,7 @@ private fun BookSourceActions(state: BookSourceListState, callbacks: BookSourceL
     }
     OverflowMenu { dismiss ->
         MenuItem(strAddBookSource) { dismiss(); callbacks.onAddBookSource() }
+        MenuItem(strAiGenerateBookSource) { dismiss(); callbacks.onAiGenerateBookSource() }
         MenuItem(strImportLocal) { dismiss(); callbacks.onImportLocal() }
         MenuItem(strImportOnline) { dismiss(); callbacks.onImportOnline() }
         CheckDropdownItem(

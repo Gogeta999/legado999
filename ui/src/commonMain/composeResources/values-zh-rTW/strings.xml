@@ -1135,7 +1135,7 @@
 
     <!-- AI 介面設定 -->
     <string name="ai_api_config">AI 介面設定</string>
-    <string name="ai_api_config_desc">設定 OpenAI 相容介面，用於 AI 輔助修復書源</string>
+    <string name="ai_api_config_desc">設定 OpenAI 相容介面，用於 AI 自動生成與輔助修復書源</string>
     <string name="ai_api_config_unconfigured">未設定 API Key（支援 Gemini / OpenAI / DeepSeek）</string>
     <string name="ai_api_config_configured_summary">已設定 · %1$s · %2$s</string>
     <string name="ai_api_preset_label">服務商預設</string>
@@ -1218,4 +1218,57 @@
     <string name="ai_source_fix_src_toc">目錄頁</string>
     <string name="ai_source_fix_src_content">正文頁</string>
     <string name="ai_source_fix_src_review">段評</string>
+
+    <!-- AI 自動生成書源 -->
+    <string name="ai_source_gen_entry">AI 生成書源</string>
+    <string name="ai_source_gen_edit_menu">AI 按網址生成</string>
+    <string name="ai_source_gen_title">AI 自動生成書源</string>
+    <string name="ai_source_gen_not_configured_desc">請先填寫 OpenAI 相容 API Key（支援 Gemini / OpenAI / DeepSeek 等），儲存後將直接返回目前視窗繼續生成，不會遺失已填寫的網址與說明。</string>
+    <string name="ai_source_gen_intro_tip">輸入目標網站網址，AI 將自動分析站點結構，並按「首頁 → 搜尋 → 詳情 → 目錄 → 正文」五步即時擷取自校驗生成可用書源。</string>
+    <string name="ai_source_gen_edit_tip">生成完成後將回填到目前編輯草稿，確認無誤後再手動點擊儲存，不會直接寫入資料庫。</string>
+    <string name="ai_source_gen_url_label">網站網址 (URL)</string>
+    <string name="ai_source_gen_url_placeholder">https://example.com</string>
+    <string name="ai_source_gen_paste">貼上</string>
+    <string name="ai_source_gen_clipboard_empty">剪貼簿為空</string>
+    <string name="ai_source_gen_url_invalid">請輸入有效的 http:// 或 https:// 網站網址</string>
+    <string name="ai_source_gen_keyword_label">測試搜尋詞（可選）</string>
+    <string name="ai_source_gen_keyword_placeholder">留空則自動從首頁擷取書名測試</string>
+    <string name="ai_source_gen_hint_label">補充說明（可選）</string>
+    <string name="ai_source_gen_hint_placeholder">如：漫畫站、繁體站、需要 POST 搜尋、GBK 編碼…</string>
+    <string name="ai_source_gen_start">開始 AI 生成</string>
+    <string name="ai_source_gen_running_header">正在生成並自校驗書源…</string>
+    <string name="ai_source_gen_cancel">取消生成</string>
+    <string name="ai_source_gen_stage_home">1. 首頁分析</string>
+    <string name="ai_source_gen_stage_search">2. 搜尋規則</string>
+    <string name="ai_source_gen_stage_book_info">3. 詳情規則</string>
+    <string name="ai_source_gen_stage_toc">4. 目錄規則</string>
+    <string name="ai_source_gen_stage_content">5. 正文規則</string>
+    <string name="ai_source_gen_status_pending">等待中</string>
+    <string name="ai_source_gen_status_running">進行中</string>
+    <string name="ai_source_gen_status_passed">已通過</string>
+    <string name="ai_source_gen_status_warning">警告</string>
+    <string name="ai_source_gen_status_failed">失敗</string>
+    <string name="ai_source_gen_status_skipped">已略過</string>
+    <string name="ai_source_gen_result_passed_count">%1$d/%2$d 階段通過</string>
+    <string name="ai_source_gen_total_latency">總耗時 %1$s</string>
+    <string name="ai_source_gen_sample_title">實測樣本預覽</string>
+    <string name="ai_source_gen_sample_book">測試書籍：%1$s</string>
+    <string name="ai_source_gen_sample_author">作者：%1$s</string>
+    <string name="ai_source_gen_sample_chapters">目錄章節：%1$d 章</string>
+    <string name="ai_source_gen_sample_content">正文片段</string>
+    <string name="ai_source_gen_stages_title">五階段校驗明細</string>
+    <string name="ai_source_gen_warnings_title">注意事項與警告</string>
+    <string name="ai_source_gen_json_preview_title">生成的書源 JSON 預覽</string>
+    <string name="ai_source_gen_json_expand">展開</string>
+    <string name="ai_source_gen_json_collapse">收起</string>
+    <string name="ai_source_gen_copy_json">複製 JSON</string>
+    <string name="ai_source_gen_json_copied">已複製書源 JSON</string>
+    <string name="ai_source_gen_regenerate">重新生成</string>
+    <string name="ai_source_gen_save">儲存書源</string>
+    <string name="ai_source_gen_save_and_edit">儲存並編輯</string>
+    <string name="ai_source_gen_apply_edit">套用到編輯器</string>
+    <string name="ai_source_gen_saved_toast">已儲存 AI 生成書源：%1$s</string>
+    <string name="ai_source_gen_applied_edit_toast">已將生成的書源填入編輯表單，請檢查後點擊儲存</string>
+    <string name="ai_source_gen_save_failed">儲存書源失敗：%1$s</string>
+    <string name="ai_source_gen_failed">AI 生成書源失敗</string>
 </resources>

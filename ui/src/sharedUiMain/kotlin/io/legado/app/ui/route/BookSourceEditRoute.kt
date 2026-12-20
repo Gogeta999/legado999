@@ -24,6 +24,7 @@ import io.legado.app.help.toast.Toasters
 import io.legado.app.model.SharedJsScope
 import io.legado.app.ui.book.search.SearchScope
 import io.legado.app.ui.book.source.AiBookSourceFixDialog
+import io.legado.app.ui.book.source.AiBookSourceGenerateDialog
 import io.legado.app.ui.book.source.edit.BookSourceEditCallbacks
 import io.legado.app.ui.book.source.edit.BookSourceEditScreen
 import io.legado.app.ui.book.source.edit.BookSourceEditScreenModel
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filter
 import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.ai_source_fix_applied_edit
+import legado.ui.generated.resources.ai_source_gen_applied_edit_toast
 import legado.ui.generated.resources.cancel
 import legado.ui.generated.resources.enable_dangerous_api
 import legado.ui.generated.resources.enable_dangerous_api_confirm
@@ -95,6 +97,7 @@ fun BookSourceEditRoute(
     val strYes = stringResource(Res.string.yes)
     val strNo = stringResource(Res.string.no)
     val strAiAppliedEdit = stringResource(Res.string.ai_source_fix_applied_edit)
+    val strAiGenAppliedEdit = stringResource(Res.string.ai_source_gen_applied_edit_toast)
 
     val screenModel = screenModelStore.getOrCreateTyped(entry) {
         BookSourceEditScreenModel { scope ->
@@ -129,6 +132,8 @@ fun BookSourceEditRoute(
     var showExitConfirm by remember { mutableStateOf(false) }
     // AI 规则辅助对话框：持有打开时的当前编辑草稿
     var aiFixDraft by remember { mutableStateOf<BookSource?>(null) }
+    // AI 按网址生成书源对话框：持有打开时预填的网址（非 null 即显示）
+    var aiGenerateInitialUrl by remember { mutableStateOf<String?>(null) }
 
     // 初始化: 加载书源后填充 header 表单 (对照 app 端 upSourceView header 部分)
     LaunchedEffect(sourceUrl) {
@@ -222,6 +227,9 @@ fun BookSourceEditRoute(
             },
             onAiFix = {
                 aiFixDraft = screenModel.getSource(editState)
+            },
+            onAiGenerate = {
+                aiGenerateInitialUrl = screenModel.getSource(editState).bookSourceUrl.trim()
             },
             onLogin = {
                 // 对照 app 端 login: viewModel.save(getSource()) { source.showLoginDialog(this) }
@@ -397,6 +405,21 @@ fun BookSourceEditRoute(
                 Toasters.get().toast(strAiAppliedEdit)
             },
             onDismiss = { aiFixDraft = null },
+        )
+    }
+
+    // AI 按网址自动生成书源对话框（生成后仅回填表单草稿，不提前落库）
+    aiGenerateInitialUrl?.let { initialUrl ->
+        AiBookSourceGenerateDialog(
+            initialUrl = initialUrl,
+            onApplyToEditor = { generated ->
+                screenModel.dispatch(BookSourceEditUiEvent.ApplyAiFix(generated) { applied ->
+                    applySourceToEditState(applied, editState)
+                })
+                aiGenerateInitialUrl = null
+                Toasters.get().toast(strAiGenAppliedEdit)
+            },
+            onDismiss = { aiGenerateInitialUrl = null },
         )
     }
 }

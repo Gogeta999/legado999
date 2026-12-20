@@ -1,6 +1,7 @@
 package io.legado.app.help.ai
 
 import io.legado.app.constant.PreferKey
+import io.legado.app.help.config.AppConfigConstants
 import io.legado.app.help.config.PreferenceProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,7 +41,8 @@ class AiConfigStoreTest {
         val config = AiConfigStore.load(prefs)
 
         assertEquals("https://generativelanguage.googleapis.com/v1beta/openai", config.baseUrl)
-        assertEquals("gemini-2.5-flash", config.model)
+        assertEquals("gemini-3.8-flash", config.model)
+        assertEquals("gemini-3.8-flash", AppConfigConstants.AI_API_MODEL_DEFAULT)
         assertEquals("", config.apiKey)
         assertFalse(config.isConfigured)
         assertFalse(AiConfigStore.isConfigured(prefs))
@@ -114,12 +116,46 @@ class AiConfigStoreTest {
     }
 
     @Test
-    fun `Gemini 预设包含 gemini-helium 且保持默认模型向后兼容`() {
-        assertEquals("gemini-2.5-flash", AiApiConfig.DEFAULT_MODEL)
-        assertEquals("gemini-2.5-flash", AiApiConfig.PRESET_GEMINI.defaultModel)
-        assertEquals("gemini-helium", AiApiConfig.PRESET_GEMINI.suggestedModels.first())
-        assertTrue(AiApiConfig.PRESET_GEMINI.suggestedModels.contains("gemini-2.5-flash"))
-        assertTrue(AiApiConfig.PRESET_GEMINI.suggestedModels.contains("gemini-2.5-pro"))
-        assertTrue(AiApiConfig.PRESET_GEMINI.suggestedModels.contains("gemini-2.5-flash-lite"))
+    fun `内置预设使用 2026 最新默认与推荐模型且温度兼容判断准确`() {
+        assertEquals("gemini-3.8-flash", AiApiConfig.DEFAULT_MODEL)
+        assertEquals("gemini-3.8-flash", AiApiConfig.PRESET_GEMINI.defaultModel)
+        assertEquals(
+            listOf(
+                "gemini-3.8-flash",
+                "gemini-helium",
+                "gemini-3.8-pro",
+                "gemini-3.1-pro-preview",
+                "gemini-3.1-flash-lite",
+            ),
+            AiApiConfig.PRESET_GEMINI.suggestedModels,
+        )
+
+        assertEquals("gpt-6.2-sol", AiApiConfig.PRESET_OPENAI.defaultModel)
+        assertEquals(
+            listOf("gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"),
+            AiApiConfig.PRESET_OPENAI.suggestedModels,
+        )
+
+        assertEquals("deepseek-flash", AiApiConfig.PRESET_DEEPSEEK.defaultModel)
+        assertEquals(
+            listOf("deepseek-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"),
+            AiApiConfig.PRESET_DEEPSEEK.suggestedModels,
+        )
+
+        // 2026 标准模型均正常透传 temperature，仅已知拒收 temperature 的推理模型省略
+        assertTrue(OpenAiCompatClient.supportsTemperature("gemini-3.8-flash"))
+        assertTrue(OpenAiCompatClient.supportsTemperature("gemini-helium"))
+        assertTrue(OpenAiCompatClient.supportsTemperature("gemini-3.8-pro"))
+        assertTrue(OpenAiCompatClient.supportsTemperature("gpt-6.2-sol"))
+        assertTrue(OpenAiCompatClient.supportsTemperature("gpt-6.3-astra"))
+        assertTrue(OpenAiCompatClient.supportsTemperature("deepseek-flash"))
+        assertTrue(OpenAiCompatClient.supportsTemperature("deepseek-v4-pro"))
+
+        assertFalse(OpenAiCompatClient.supportsTemperature("deepseek-reasoner"))
+        assertFalse(OpenAiCompatClient.supportsTemperature("o1"))
+        assertFalse(OpenAiCompatClient.supportsTemperature("o3-mini"))
+        assertFalse(OpenAiCompatClient.supportsTemperature("o4-mini"))
+        assertFalse(OpenAiCompatClient.supportsTemperature("gpt-5"))
+        assertFalse(OpenAiCompatClient.supportsTemperature("gpt-5-mini"))
     }
 }

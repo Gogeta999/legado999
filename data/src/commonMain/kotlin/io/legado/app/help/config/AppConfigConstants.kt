@@ -22,5 +22,5 @@ object AppConfigConstants {
     const val BOTTOM_BAR_LABEL_DEFAULT = 0
     const val defaultSpeechRate = 5
     const val AI_API_BASE_URL_DEFAULT = "https://generativelanguage.googleapis.com/v1beta/openai"
-    const val AI_API_MODEL_DEFAULT = "gemini-2.5-flash"
+    const val AI_API_MODEL_DEFAULT = "gemini-3.8-flash"
 }

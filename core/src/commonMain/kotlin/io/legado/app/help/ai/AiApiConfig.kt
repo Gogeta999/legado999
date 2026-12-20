@@ -57,12 +57,13 @@ data class AiApiConfig(
             id = PRESET_GEMINI_ID,
             name = "Gemini",
             baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-            defaultModel = "gemini-2.5-flash",
+            defaultModel = "gemini-3.8-flash",
             suggestedModels = listOf(
+                "gemini-3.8-flash",
                 "gemini-helium",
-                "gemini-2.5-flash",
-                "gemini-2.5-pro",
-                "gemini-2.5-flash-lite",
+                "gemini-3.8-pro",
+                "gemini-3.1-pro-preview",
+                "gemini-3.1-flash-lite",
             ),
         )
 
@@ -70,16 +71,26 @@ data class AiApiConfig(
             id = PRESET_OPENAI_ID,
             name = "OpenAI",
             baseUrl = "https://api.openai.com/v1",
-            defaultModel = "gpt-4o-mini",
-            suggestedModels = listOf("gpt-4o-mini", "gpt-4.1-mini", "gpt-4.1"),
+            defaultModel = "gpt-6.2-sol",
+            suggestedModels = listOf(
+                "gpt-6.2-sol",
+                "gpt-6.3-astra",
+                "gpt-6.1-terra",
+                "gpt-6-luna",
+            ),
         )
 
         val PRESET_DEEPSEEK = AiApiPreset(
             id = PRESET_DEEPSEEK_ID,
             name = "DeepSeek",
             baseUrl = "https://api.deepseek.com/v1",
-            defaultModel = "deepseek-chat",
-            suggestedModels = listOf("deepseek-chat", "deepseek-reasoner"),
+            defaultModel = "deepseek-flash",
+            suggestedModels = listOf(
+                "deepseek-flash",
+                "deepseek-v4-pro",
+                "deepseek-chat",
+                "deepseek-reasoner",
+            ),
         )
 
         val PRESET_CUSTOM = AiApiPreset(
