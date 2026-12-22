@@ -326,8 +326,8 @@ object AiHtmlSlimmer {
         val toc = listOf(source.tocRule.chapterList, source.tocRule.chapterName, source.tocRule.chapterUrl)
         val content = listOf(source.contentRule.content, source.contentRule.nextContentUrl)
         val review = listOf(source.reviewRule.reviewList)
-        val primary = when (capturedKey) {
-            AiCapturedSourceKeys.SEARCH -> search
+        val primary = when (capturedKey?.substringBefore("Sample")) {
+            AiCapturedSourceKeys.SEARCH, AiCapturedSourceKeys.listPage(2), AiCapturedSourceKeys.listPage(3) -> search
             AiCapturedSourceKeys.BOOK -> book
             AiCapturedSourceKeys.TOC -> toc
             AiCapturedSourceKeys.CONTENT -> content

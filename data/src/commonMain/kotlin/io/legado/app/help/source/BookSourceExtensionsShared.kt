@@ -75,9 +75,9 @@ suspend fun BookSourcePart.exploreKinds(): List<ExploreKind> {
  * - exploreKindsMap (ConcurrentHashMap) 保留为 commonMain 内存缓存
  * - 纯字符串/JSON 解析逻辑直接迁移, 行为与原 app 端完全一致
  */
-suspend fun BookSource.exploreKinds(): List<ExploreKind> {
+suspend fun BookSource.exploreKinds(useCache: Boolean = true): List<ExploreKind> {
     val exploreKindsKey = getExploreKindsKey()
-    exploreKindsMap[exploreKindsKey]?.let { return it }
+    if (useCache) exploreKindsMap[exploreKindsKey]?.let { return it }
     val exploreUrl = exploreUrl
     val delegate = PluginSourceDelegates.resolve(this)
     if (exploreUrl.isNullOrBlank() && delegate == null) {
@@ -85,7 +85,7 @@ suspend fun BookSource.exploreKinds(): List<ExploreKind> {
     }
     val mutex = mutexMap[bookSourceUrl] ?: Mutex().apply { mutexMap[bookSourceUrl] = this }
     mutex.withLock {
-        exploreKindsMap[exploreKindsKey]?.let { return it }
+        if (useCache) exploreKindsMap[exploreKindsKey]?.let { return it }
         val kinds = arrayListOf<ExploreKind>()
         // 委托返回空表时不落缓存: 站点可能要登录后才列分类, 落盘/内存缓存会让发现面永久为空
         var emptyFromDelegate = false
@@ -94,7 +94,7 @@ suspend fun BookSource.exploreKinds(): List<ExploreKind> {
                 // 插件虚拟源分类由取数委派运行时枚举 (站点分类是 spider 数据, 不写 exploreUrl 规则);
                 // 结果与源规则解析共用同一份磁盘缓存
                 if (delegate != null) {
-                    val cached = ExploreKindsCacheProviders.impl?.getAsString(exploreKindsKey)
+                    val cached = if (useCache) ExploreKindsCacheProviders.impl?.getAsString(exploreKindsKey) else null
                     val fromCache = cached?.takeIf { it.isNotBlank() }
                         ?.let { text -> GSON.fromJsonArray<ExploreKind>(text).getOrNull() }
                     if (fromCache != null) {
@@ -104,7 +104,7 @@ suspend fun BookSource.exploreKinds(): List<ExploreKind> {
                     delegate.getExploreKinds(this@exploreKinds)?.let { fromDelegate ->
                         kinds.addAll(fromDelegate)
                         emptyFromDelegate = fromDelegate.isEmpty()
-                        if (fromDelegate.isNotEmpty()) {
+                        if (useCache && fromDelegate.isNotEmpty()) {
                             ExploreKindsCacheProviders.impl?.put(exploreKindsKey, GSON.toJson(fromDelegate))
                         }
                         return@runCatching
@@ -116,7 +116,7 @@ suspend fun BookSource.exploreKinds(): List<ExploreKind> {
                 if (rawRule.startsWith("<js>", true)
                     || rawRule.startsWith("@js:", true)
                 ) {
-                    ruleStr = ExploreKindsCacheProviders.impl?.getAsString(exploreKindsKey)
+                    ruleStr = if (useCache) ExploreKindsCacheProviders.impl?.getAsString(exploreKindsKey) else null
                     if (ruleStr.isNullOrBlank()) {
                         val jsStr = if (rawRule.startsWith("@")) {
                             rawRule.substring(4)
@@ -127,7 +127,7 @@ suspend fun BookSource.exploreKinds(): List<ExploreKind> {
                             evalJS(jsStr).toString().trim()
                         }
                         ruleStr = scriptResult
-                        ExploreKindsCacheProviders.impl?.put(exploreKindsKey, scriptResult)
+                        if (useCache) ExploreKindsCacheProviders.impl?.put(exploreKindsKey, scriptResult)
                     }
                 }
                 val ruleText = ruleStr.orEmpty()
@@ -168,7 +168,7 @@ suspend fun BookSource.exploreKinds(): List<ExploreKind> {
                 it.printStackTraceOnDebug()
             }
         }
-        if (!emptyFromDelegate) exploreKindsMap[exploreKindsKey] = kinds
+        if (useCache && !emptyFromDelegate) exploreKindsMap[exploreKindsKey] = kinds
         return kinds
     }
 }

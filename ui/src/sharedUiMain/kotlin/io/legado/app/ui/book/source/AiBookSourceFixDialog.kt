@@ -50,6 +50,7 @@ import io.legado.app.help.ai.AiConfigStore
 import io.legado.app.help.ai.AiDiffChangeType
 import io.legado.app.help.ai.AiErrorDiagnostics
 import io.legado.app.help.ai.AiSourceVerification
+import io.legado.app.help.ai.AiSourceDebugTarget
 import io.legado.app.help.ai.AiTaskManager
 import io.legado.app.help.ai.AiVerificationStatus
 import io.legado.app.ui.compose.component.AppDialogScaffold
@@ -163,6 +164,7 @@ fun AiBookSourceFixDialog(
     mode: AiBookSourceFixMode,
     debugLogs: List<String> = emptyList(),
     capturedSources: Map<String, String> = emptyMap(),
+    debugTarget: AiSourceDebugTarget? = null,
     attachedTaskId: Long? = null,
     origin: AiBackgroundTaskOrigin = if (mode == AiBookSourceFixMode.DEBUG_FIX) {
         AiBackgroundTaskOrigin.DEBUG
@@ -299,6 +301,7 @@ fun AiBookSourceFixDialog(
                 debugLogs = debugLogs,
                 capturedSources = capturedSources,
                 deepInspectAndVerify = effectiveDeep,
+                debugTarget = debugTarget,
             )
             val newId = AiTaskManager.startFixTask(
                 request = request,

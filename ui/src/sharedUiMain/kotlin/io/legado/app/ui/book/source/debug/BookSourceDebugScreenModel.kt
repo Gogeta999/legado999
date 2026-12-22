@@ -7,6 +7,7 @@ import io.legado.app.data.entities.ruleEditable
 import io.legado.app.help.IntentData
 import io.legado.app.help.ai.AiCapturedSourceKeys
 import io.legado.app.help.ai.AiSourceVerification
+import io.legado.app.help.ai.AiSourceDebugTarget
 import io.legado.app.help.ai.verifyAiSource
 import io.legado.app.help.config.SourceConfig
 import io.legado.app.help.coroutine.IoDispatcher
@@ -162,17 +163,18 @@ class BookSourceDebugScreenModel(
             bookSource = source,
             logs = logs.toList(),
             capturedSources = captured,
+            debugTarget = AiSourceDebugTarget(
+                key = debugKey?.takeIf { it.isNotBlank() }
+                    ?: _uiState.value.query.takeIf { it.isNotBlank() }
+                    ?: source.searchRule.checkKeyWord.orEmpty(),
+                selections = exploreOptionList.associate { it.name to it.selectionSnapshot() },
+                tags = _uiState.value.selectedTags.map { it.value },
+            ),
         )
     }
 
-    suspend fun verifyAiCandidate(source: BookSource): AiSourceVerification {
-        val (key, selections) = synchronized(stateLock) {
-            val target = debugKey?.takeIf { it.isNotBlank() }
-                ?: _uiState.value.query.takeIf { it.isNotBlank() }
-                ?: source.searchRule.checkKeyWord.orEmpty()
-            target to exploreOptionList.associate { it.name to it.selectionSnapshot() }
-        }
-        return verifyAiSource(source, key, selections, _uiState.value.selectedTags.map { it.value })
+    suspend fun verifyAiCandidate(source: BookSource, target: AiSourceDebugTarget): AiSourceVerification {
+        return verifyAiSource(source, target)
     }
 
     /**
@@ -188,6 +190,7 @@ class BookSourceDebugScreenModel(
         updated: BookSource,
         redebug: Boolean,
         nonNullNameUrlMessage: String = "书源名称和地址不能为空",
+        debugTarget: AiSourceDebugTarget? = null,
         onComplete: (Result<BookSource>) -> Unit = {},
     ) {
         val acquired = synchronized(stateLock) {
@@ -248,11 +251,7 @@ class BookSourceDebugScreenModel(
                     onComplete(persistResult)
                     if (persistResult.isSuccess) {
                         if (redebug) {
-                            val targetKey = synchronized(stateLock) { debugKey }
-                                ?.takeIf { it.isNotBlank() }
-                                ?: _uiState.value.query.takeIf { it.isNotBlank() }
-                                ?: _uiState.value.textMy.ifBlank { defaultTextMy }
-                            setQuery(targetKey, submit = true)
+                            redebugAiSource(persistResult.getOrThrow(), debugTarget)
                         } else {
                             initHelpView()
                         }
@@ -269,7 +268,7 @@ class BookSourceDebugScreenModel(
     /**
      * 后台气泡展开并完成落库后，同步刷新当前调试会话中的书源，必要时立即重跑调试。
      */
-    fun syncExternalAiAppliedSource(saved: BookSource, redebug: Boolean) {
+    fun syncExternalAiAppliedSource(saved: BookSource, redebug: Boolean, debugTarget: AiSourceDebugTarget? = null) {
         synchronized(stateLock) {
             bookSource = saved
         }
@@ -281,13 +280,20 @@ class BookSourceDebugScreenModel(
             )
         }
         if (redebug) {
-            val targetKey = synchronized(stateLock) { debugKey }
-                ?.takeIf { it.isNotBlank() }
-                ?: _uiState.value.query.takeIf { it.isNotBlank() }
-                ?: newTextMy.ifBlank { defaultTextMy }
-            setQuery(targetKey, submit = true)
+            redebugAiSource(saved, debugTarget)
         } else {
             initHelpView()
+        }
+    }
+
+    private fun redebugAiSource(saved: BookSource, target: AiSourceDebugTarget?) {
+        val originalKey = target?.key?.takeIf { it.isNotBlank() }
+            ?: synchronized(stateLock) { debugKey }?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.query.takeIf { it.isNotBlank() }
+            ?: _uiState.value.textMy.ifBlank { defaultTextMy }
+        scope.launch {
+            val resolvedKey = withContext(IoDispatcher) { AiSourceDebugTarget(originalKey).resolvedKey(saved) }
+            if (bookSource == saved) setQuery(resolvedKey, submit = true)
         }
     }
 
@@ -699,6 +705,7 @@ data class DebugAiFixSnapshot(
     val bookSource: BookSource,
     val logs: List<String>,
     val capturedSources: Map<String, String>,
+    val debugTarget: AiSourceDebugTarget,
 )
 
 sealed interface BookSourceDebugUiEvent {

@@ -1,5 +1,6 @@
 package io.legado.app.help.ai
 
+import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.model.Debug
 import io.legado.app.model.webBook.ExploreOptionSelection
@@ -23,6 +24,24 @@ suspend fun verifyAiSource(
     key: String,
     selections: Map<String, ExploreOptionSelection>? = null,
     tags: List<String?>? = null,
+): AiSourceVerification = verifyAiSource(source, AiSourceDebugTarget(key, selections, tags))
+
+suspend fun verifyAiSource(source: BookSource, target: AiSourceDebugTarget): AiSourceVerification {
+    return if (target.isList) {
+        verifyAiListSource(source, target) { book ->
+            verifyAiDebugTarget(source, book.bookUrl, initialBook = book.toBook())
+        }
+    } else {
+        verifyAiDebugTarget(source, target.key, target.selections, target.tags)
+    }
+}
+
+private suspend fun verifyAiDebugTarget(
+    source: BookSource,
+    key: String,
+    selections: Map<String, ExploreOptionSelection>? = null,
+    tags: List<String?>? = null,
+    initialBook: Book? = null,
 ): AiSourceVerification = coroutineScope {
     if (key.isBlank()) return@coroutineScope AiSourceVerification(AiVerificationStatus.UNAVAILABLE)
     val result = CompletableDeferred<AiSourceVerification>()
@@ -51,7 +70,7 @@ suspend fun verifyAiSource(
         }
     }
     try {
-        val started = Debug.startDebug(this, source, key, selections, requestId, callback, tags)
+        val started = Debug.startDebug(this, source, key, selections, requestId, callback, tags, initialBook)
         if (started == 0L) return@coroutineScope AiSourceVerification(AiVerificationStatus.UNAVAILABLE)
         withTimeoutOrNull(120_000) { result.await() } ?: synchronized(lock) {
             AiSourceVerification(AiVerificationStatus.UNAVAILABLE, logs.toList() + "调试等待超时", pages.toMap())

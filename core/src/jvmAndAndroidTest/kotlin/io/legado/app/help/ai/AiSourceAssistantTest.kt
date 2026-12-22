@@ -154,6 +154,30 @@ class AiSourceAssistantTest {
     }
 
     @Test
+    fun `首轮 AI 修复前先实测分页并提交第二页证据`() = runBlocking {
+        val payloads = mutableListOf<String>()
+        val service = AiBookSourceService(client = OpenAiCompatClient { _, _, body, _ ->
+            payloads.add(body)
+            reply("""{"summary":"修复分页","patch":{"exploreUrl":"书架::/new"}}""")
+        }, configLoader = { config })
+        val original = BookSource(bookSourceName = "示例", bookSourceUrl = "https://source.test", exploreUrl = "书架::/old")
+        val result = service.repairAndVerify(
+            request = AiBookSourceFixRequest(original, AiBookSourceFixMode.DEBUG_FIX,
+                debugTarget = AiSourceDebugTarget("书架::/old")),
+            verify = { source ->
+                if (source.exploreUrl == original.exploreUrl) {
+                    assertTrue(payloads.isEmpty())
+                    AiSourceVerification(AiVerificationStatus.FAILED, listOf("分页第 2 页全部重复"),
+                        mapOf(AiCapturedSourceKeys.listPage(2) to "unique-pagination-evidence"))
+                } else AiSourceVerification(AiVerificationStatus.PASSED)
+            },
+        ).getOrThrow()
+        assertTrue(payloads.first().contains("unique-pagination-evidence"))
+        assertTrue(payloads.first().contains("分页第 2 页全部重复"))
+        assertEquals(AiVerificationStatus.PASSED, result.verification)
+    }
+
+    @Test
     fun `连续三轮失败时停止并保留未验证的候选书源`() = runBlocking {
         var calls = 0
         val client = OpenAiCompatClient { _, _, _, _ ->

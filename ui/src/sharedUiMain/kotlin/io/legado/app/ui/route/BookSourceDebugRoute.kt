@@ -126,7 +126,7 @@ fun BookSourceDebugRoute(
             val curUrl = screenModel.bookSource?.bookSourceUrl.orEmpty()
             if (curUrl.isNotBlank() && (curUrl == ev.originalSourceUrl || curUrl == ev.appliedSource.bookSourceUrl)) {
                 appliedAiSource = ev.appliedSource
-                screenModel.syncExternalAiAppliedSource(ev.appliedSource, redebug = ev.redebug)
+                screenModel.syncExternalAiAppliedSource(ev.appliedSource, redebug = ev.redebug, debugTarget = ev.debugTarget)
             }
         }
     }
@@ -318,8 +318,9 @@ fun BookSourceDebugRoute(
             mode = AiBookSourceFixMode.DEBUG_FIX,
             debugLogs = snapshot.logs,
             capturedSources = snapshot.capturedSources,
+            debugTarget = snapshot.debugTarget,
             origin = AiBackgroundTaskOrigin.DEBUG,
-            verifyCandidate = screenModel::verifyAiCandidate,
+            verifyCandidate = { candidate -> screenModel.verifyAiCandidate(candidate, snapshot.debugTarget) },
             applying = applyingAiFix,
             onApply = { patched ->
                 if (applyingAiFix) return@AiBookSourceFixDialog
@@ -349,6 +350,7 @@ fun BookSourceDebugRoute(
                     updated = patched,
                     redebug = true,
                     nonNullNameUrlMessage = nonNullNameUrlText,
+                    debugTarget = snapshot.debugTarget,
                 ) { result ->
                     applyingAiFix = false
                     result.onSuccess { saved ->

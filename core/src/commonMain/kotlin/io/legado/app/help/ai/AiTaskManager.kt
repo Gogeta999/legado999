@@ -84,6 +84,7 @@ data class AiAppliedSourceEvent(
     val appliedSource: BookSource,
     val persistedToDb: Boolean,
     val redebug: Boolean = false,
+    val debugTarget: AiSourceDebugTarget? = null,
 )
 
 /**
@@ -315,6 +316,7 @@ object AiTaskManager {
                                 appliedSource = saved,
                                 persistedToDb = origin != AiBackgroundTaskOrigin.EDIT,
                                 redebug = origin == AiBackgroundTaskOrigin.DEBUG,
+                                debugTarget = request.debugTarget,
                             )
                         )
                     }

@@ -20,6 +20,8 @@ internal val AI_SOURCE_CAPABILITIES_PROMPT = """
 - `loginCheckJs` 在响应后运行，`result` 是 StrResponse，可读取 `result.body()`、`result.code()`、`result.url()`。有效响应应返回 `result` 或重请求得到的 StrResponse。必要时让用户在内置浏览器完成登录/验证，可调用 `java.startBrowserAwait(url, title, false)` 等待并返回页面，或调用 `java.connect(url)` 重取。检测登录失效时只在有明确证据、需要交互时打开页面，避免正常响应反复弹窗。
 - `header` 可为 JSON 或 JS；URL 可使用 `,{"method":"POST","body":"key={{key}}","headers":{"Referer":"..."},"webView":true,"webViewDelayTime":1500}` 等已支持的选项。`ruleContent.webJs` 用于动态正文/媒体解析，`imageDecode`、`sourceRegex`、`replaceRegex` 同样可配置。
 - 可使用规则运行环境的 `java.ajax(url)`、`java.connect(url)`、`java.getString(rule)` 以及 `source.getVariable()` 等方法。共享函数写入 `jsLib`。网页抓包仅用于分析，避免在规则中硬编码个人账号、密码、Cookie 或令牌。
+- 列表分页要比较真实首屏与后续页的响应和新增作品数。首屏可能是 HTML，后续页可能是 JSON/HTML 片段或 POST 接口；如果 JS 把 JSON 转成 HTML，后接的列表与字段规则应明确使用 `@css:` 或 `@@` 等 HTML 解析模式，避免继承初始 JSON 模式。以真实接口的页码、首屏条数、每页条数、offset/cursor 与下一页链接计算分页；阅读按 bookUrl 去重，整页重复会导致停止加载。hasMoreRule 应依据真实结束条件；不要仅用列表存在来证明翻页有效。
+- 验证书籍链接应指向实际作品详情，避免列表地址、空链接或 javascript: 占位符。比较首屏与后续页的详情、目录和正文抓包，保留列表携带的变量、登录态和真实章节地址。真实列表中个别作品已被网站删除时，应依据 HTTP 状态与其他作品样本判断，避免凭空构造详情地址。
 """.trimIndent()
 
 enum class AiBookSourceFixMode {
@@ -40,10 +42,14 @@ object AiCapturedSourceKeys {
     const val CONTENT = "contentSrc"
     const val REVIEW = "reviewSrc"
 
-    val ORDERED_KEYS: List<String> = listOf(SEARCH, BOOK, TOC, CONTENT, REVIEW)
+    fun listPage(page: Int): String = if (page == 1) SEARCH else "listPage$page"
+
+    val ORDERED_KEYS: List<String> = listOf(SEARCH, listPage(2), listPage(3), BOOK, TOC, CONTENT, REVIEW)
 
     fun labelOf(key: String): String = when (key) {
-        SEARCH -> "搜索页响应 (searchSrc)"
+        SEARCH -> "搜索或发现第 1 页响应 (searchSrc)"
+        listPage(2) -> "列表第 2 页真实响应"
+        listPage(3) -> "列表第 3 页真实响应"
         BOOK -> "详情页响应 (bookSrc)"
         TOC -> "目录页响应 (tocSrc)"
         CONTENT -> "正文页响应 (contentSrc)"
@@ -60,6 +66,7 @@ data class AiBookSourceFixRequest(
     val capturedSources: Map<String, String> = emptyMap(),
     /** 是否启用联网探测与多轮深度分析：调试页默认开启，编辑页默认关闭（听话快改）。 */
     val deepInspectAndVerify: Boolean = (mode == AiBookSourceFixMode.DEBUG_FIX),
+    val debugTarget: AiSourceDebugTarget? = null,
 )
 
 data class AiBookSourceFixResult(
@@ -108,6 +115,16 @@ class AiBookSourceService(
         var totalUsage = AiTokenUsage()
         val seen = mutableSetOf(AiBookSourcePatcher.serializeSourceForPrompt(request.bookSource))
         val completedSteps = mutableListOf<String>()
+        var baseline: AiSourceVerification? = null
+        if (request.debugTarget?.isList == true) {
+            onAssistantProgress?.invoke(AiAssistantProgress(stageLabel = "验证当前书源的真实分页及跳转"))
+            baseline = verifySafely(request.bookSource, verify)
+            completedSteps.add("当前书源验证：${baseline.logs.lastOrNull() ?: baseline.status.name}")
+            current = request.copy(
+                debugLogs = request.debugLogs + baseline.logs,
+                capturedSources = request.capturedSources + baseline.capturedSources,
+            )
+        }
         for (round in 1..3) {
             onProgress(round, false)
             val attempt = fixBookSource(
@@ -144,8 +161,11 @@ class AiBookSourceService(
             )
             if (!repaired.hasChanges || !seen.add(AiBookSourcePatcher.serializeSourceForPrompt(candidate))) {
                 return Result.success(merged.copy(
-                    verification = previous?.verification,
-                    warnings = if (round > 1) merged.warnings + "AI 未提出新的有效改动，停止重复修复。" else merged.warnings,
+                    verification = previous?.verification ?: baseline?.status,
+                    warnings = merged.warnings + listOfNotNull(
+                        "AI 未提出新的有效改动，停止重复修复。".takeIf { round > 1 },
+                        baseline?.takeIf { round == 1 && it.status != AiVerificationStatus.PASSED }?.logs?.lastOrNull(),
+                    ),
                 ))
             }
             if (candidate.bookSourceUrl != request.bookSource.bookSourceUrl) {
@@ -159,24 +179,24 @@ class AiBookSourceService(
                     tokenUsage = totalUsage.takeIf { it.hasData },
                 )
             )
-            val verification = try {
-                verify(candidate)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                AiSourceVerification(AiVerificationStatus.UNAVAILABLE)
-            }
+            val verification = verifySafely(candidate, verify)
             merged = merged.copy(verification = verification.status)
             if (verification.status == AiVerificationStatus.PASSED) {
                 completedSteps.add("第 $round 轮本地验证通过")
-                return Result.success(merged.copy(summary = merged.summary + "\n第 $round 轮调试链路已通过。"))
+                val evidence = if (request.debugTarget?.isList == true) verification.logs.filter {
+                    it.startsWith("分页第") && it.contains("解析") || it.startsWith("列表分页与实际作品跳转验证完成")
+                } else emptyList()
+                return Result.success(merged.copy(summary = (listOf(merged.summary, "第 $round 轮调试链路已通过。") + evidence).joinToString("\n")))
             }
             val failNote = verification.logs.lastOrNull { it.isNotBlank() }?.trim()?.take(48)
                 ?.let { "（$it）" }.orEmpty()
             completedSteps.add("第 $round 轮本地验证未通过$failNote")
             previous = merged
             if (verification.status == AiVerificationStatus.UNAVAILABLE || round == 3) {
-                return Result.success(merged.copy(warnings = merged.warnings + if (round == 3) "已完成 3 轮修复，当前调试仍未确认通过。" else "未能完成自动验证，请结合实际网站交互继续调试。"))
+                return Result.success(merged.copy(warnings = merged.warnings + listOfNotNull(
+                    if (round == 3) "已完成 3 轮修复，当前调试仍未确认通过。" else "未能完成自动验证，请结合实际网站交互继续调试。",
+                    verification.logs.lastOrNull(),
+                )))
             }
             current = request.copy(
                 bookSource = candidate,
@@ -186,6 +206,16 @@ class AiBookSourceService(
             )
         }
         error("Unreachable")
+    }
+
+    private suspend fun verifySafely(source: BookSource, verify: suspend (BookSource) -> AiSourceVerification): AiSourceVerification {
+        return try {
+            verify(source)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AiSourceVerification(AiVerificationStatus.UNAVAILABLE, listOf("本地调试无法完成：${e.message.orEmpty()}"))
+        }
     }
 
     private fun enrichWithSteps(
@@ -404,6 +434,11 @@ class AiBookSourceService(
             sb.appendLine("【用户补充说明】")
             sb.appendLine(instruction)
         }
+        request.debugTarget?.let { target ->
+            sb.appendLine()
+            sb.appendLine("【本次实际调试目标】${if (target.key.contains("::")) "发现分类：${target.key.substringBefore("::")}" else target.key}")
+            sb.appendLine("复用当前设备的会话和选项验证；根据各页的真实日志与响应修复。")
+        }
 
         sb.appendLine()
         val sourceType = request.bookSource.bookSourceType
@@ -437,6 +472,14 @@ class AiBookSourceService(
             sb.appendLine()
             sb.appendLine("【调试日志】")
             sb.appendLine(slimLogs)
+        }
+        val paginationEvidence = request.debugLogs.filter {
+            it.startsWith("分页第") || it.startsWith("前一页宣告") || it.startsWith("跳转样本") || it.startsWith("列表分页与")
+        }
+        if (paginationEvidence.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("【真实分页及作品跳转验证记录】")
+            sb.appendLine(paginationEvidence.joinToString("\n"))
         }
 
         val orderedSources = LinkedHashMap<String, String>()

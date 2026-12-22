@@ -252,6 +252,7 @@ object Debug {
         requestId: Long = 0L,
         callback: Callback? = null,
         tags: List<String?>? = null,
+        initialBook: Book? = null,
     ): Long {
         var session = 0L
         var boundCallback: Callback? = null
@@ -294,9 +295,10 @@ object Debug {
         )
         when {
             key.isAbsUrl() || key.isDataUrl() -> {
-                val book = Book()
-                book.origin = bookSource.bookSourceUrl
-                book.bookUrl = key
+                val book = initialBook ?: Book().apply {
+                    origin = bookSource.bookSourceUrl
+                    bookUrl = key
+                }
                 logFor(session, bookSource.bookSourceUrl, "⇒开始访问详情页:$key")
                 infoDebug(debugScope, bookSource, book, session)
             }

@@ -109,6 +109,8 @@ object WebBook {
         allowFreshInvalidatedOptions: Boolean = false,
         /** 登录检查后的响应，与列表规则使用同一份地址和正文。 */
         onResponse: ((StrResponse) -> Unit)? = null,
+        /** 保留登录脚本处理前的响应，便于脚本抛错时继续诊断。 */
+        onRawResponse: ((StrResponse) -> Unit)? = null,
     ): BookListPage {
         // 插件虚拟源无规则可解析, 命中即转交委派 (搜索走 isSearch=true, 发现走 isSearch=false;
         // 发现路径的 key 即 exploreUrl 分类的 url 段, 交委派自行分派取数面;
@@ -145,7 +147,7 @@ object WebBook {
         if (analyzeUrl.optionSelectionsInvalidated && !allowFreshInvalidatedOptions) {
             throw ExploreOptionSelectionInvalidatedException()
         }
-        val res = checkLogin(analyzeUrl, bookSource)
+        val res = checkLogin(analyzeUrl, bookSource, onRawResponse)
         onResponse?.invoke(res)
         return BookList.analyzeBookList(
             bookSource = bookSource,
@@ -578,7 +580,7 @@ object WebBook {
         }
     }
 
-    private suspend fun checkLogin(analyzeUrl: AnalyzeUrlCore, bookSource: BookSource) : StrResponse{
+    private suspend fun checkLogin(analyzeUrl: AnalyzeUrlCore, bookSource: BookSource, onRawResponse: ((StrResponse) -> Unit)? = null) : StrResponse{
         var tmp: Throwable? = null
         var res = try {
                 analyzeUrl.getStrResponseAwait()
@@ -586,6 +588,10 @@ object WebBook {
                 tmp = e
                 null
             }
+        res?.let { response ->
+            SourceDebugLoggers.log(bookSource.bookSourceUrl, "≡HTTP ${response.code()}")
+            onRawResponse?.invoke(response)
+        }
         try{
             //检测书源是否已登录
             bookSource.loginCheckJs.let {

@@ -184,6 +184,7 @@ fun AiBackgroundTaskOverlay(
                         appliedSource = saved,
                         persistedToDb = true,
                         redebug = redebug,
+                        debugTarget = taskSnapshot.fixRequest?.debugTarget,
                     )
                 )
                 AiTaskManager.dismissTask(taskSnapshot.id)
@@ -234,12 +235,14 @@ fun AiBackgroundTaskOverlay(
                         mode = req.mode,
                         debugLogs = req.debugLogs,
                         capturedSources = req.capturedSources,
+                        debugTarget = req.debugTarget,
                         attachedTaskId = currentTask.id,
                         origin = currentTask.origin,
                         hostedInOverlay = true,
                         verifyCandidate = if (req.mode == AiBookSourceFixMode.DEBUG_FIX) {
                             { candidate ->
-                                verifyAiSource(candidate, candidate.searchRule.checkKeyWord.orEmpty())
+                                req.debugTarget?.let { verifyAiSource(candidate, it) }
+                                    ?: verifyAiSource(candidate, candidate.searchRule.checkKeyWord.orEmpty())
                             }
                         } else {
                             null
