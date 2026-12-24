@@ -55,10 +55,11 @@
 
 ## 个人定制项
 
+- **AI 书源助手**：支持 OpenAI 兼容接口（内置 Gemini、OpenAI、DeepSeek 预设及自定义转发，支持远端 `/models` 拉取），提供**按网址 5 阶段生成书源**、**编辑页定向修改**与**调试页深度排障**三档模式；支持多页翻页与「详情 → 目录 → 正文」真实验证、SSE 流式传输与脱敏诊断、单次 Token 统计，以及全端统一的 App 内后台悬浮气泡。
 - **Yohaku（余白）视觉体系**：暖纸底色与暖炭深色自动反转、藤紫（Fuji `#8E75A8` / `#B69FD1`）克制主色点缀、衬线标题层级与 1dp 发丝边框。
 - **内置阅读排版预设**：默认首位为 **Kami** 排版样式，第二位为纯正 **Yohaku 余白** 阅读样式，开箱即读。
-- **首页与封面细节**：统一的左对齐视觉基线、衬线等宽榜单序号（`01`–`05`）、封面发丝细边，避免浅色封面与纸面融合。
-- **独立构建与体验增强**：独立包名（`legado999.reader`）、自定义应用图标、搜索连续失败自动禁用加分组（带断网保护）与登录提示、语言切换修复。
+- **首页、书架与封面细节**：新增书架按内容类型自动分组（小说 / 漫画 / 视频 / 音频等）、统一的左对齐视觉基线、衬线等宽榜单序号（`01`–`05`）、封面发丝细边，避免浅色封面与纸面融合。
+- **独立构建与体验增强**：独立包名（`legado999.reader`）、自定义应用图标、搜索连续失败自动禁用加分组（带断网保护）与登录提示、桌面/移动端 User-Agent 模板、Cloudflare 验证会话复用、漫画图片加载与缓存优化、语言切换修复。
 
 ## 支持平台
 
@@ -70,13 +71,16 @@
 | **桌面端（Windows / macOS / Linux）** | ✅ 可用 | Compose Multiplatform 桌面客户端 |
 | **iOS** | 🟡 基本可用 | `iosApp`，目前仅提供未签名构建，功能以 Android 为准 |
 
+> 注：仓库保留了来自上游的可选鸿蒙（HarmonyOS / OHOS）构建选项，但 **Legado999 不维护该平台**，也不提供预构建安装包。
+
 ## 主要功能
 
-- **自定义书源**：自由配置规则抓取网页数据，支持搜索与发现，软件内置规则说明。
-- **多形态书架**：列表书架与网格书架自由切换，支持自定义分组与未读标记。
-- **订阅与净化**：支持 RSS / 订阅源内容聚合；强大的正文替换净化，轻松去除广告与脏字符。
-- **本地阅读**：支持本地 `TXT`、`EPUB` 手动导入与智能扫描。
-- **高度可定制阅读器**：自由调节字体、配色、背景、行距、段距、字重与简繁转换，提供覆盖、仿真、滑动、滚动等多种翻页模式。
+- **自定义书源与 AI 辅助写源**：自由配置规则抓取网页数据，支持搜索、发现与登录交互；软件内置规则说明及 AI 书源生成/修复助手。
+- **全媒介与扩展生态**：除网文外，支持漫画阅读、有声书与音频播放（含沉浸逐字歌词与桌面歌词浮窗）、视频与 TVBox 影视源，以及兼容 Tachiyomi / Mihon / Aniyomi 插件源。
+- **多形态书架**：列表书架与网格书架自由切换，支持自定义分组、按内容类型自动分组与未读标记。
+- **订阅与净化**：支持 RSS / 订阅源内容聚合；强大的正文替换净化、划线批注与书签分享卡片导出。
+- **本地阅读与多格式导入**：支持本地 `TXT`、`EPUB`、`PDF` 及本地音视频/漫画目录书手动导入与智能扫描。
+- **高度可定制阅读器**：自由调节字体、配色、背景、行距、段距、字重、简繁转换与朗读跨章续读，提供覆盖、仿真、滑动、滚动等多种翻页模式。
 - **纯净开源**：持续优化，无广告、不内置内容。
 
 ## 下载与上手
@@ -107,7 +111,7 @@
 | `replaceRule` / `textTocRule` / `dictRule` | 替换净化 / 本地 TXT 目录规则 / 字典规则 |
 | `httpTTS` | 在线朗读引擎 |
 | `theme` / `readConfig` | 主题 / 阅读排版配置 |
-| [`addToBookshelf`](/app/src/main/java/io/legado/app/ui/association/AddToBookshelfDialog.kt) / `read` | 添加到书架 / 直接阅读 |
+| `addToBookshelf` / `read` | 添加到书架 / 直接阅读 |
 
 ## 相关资源与免责声明
 
@@ -122,17 +126,16 @@
 <details>
 <summary>查看使用的主要开源库</summary>
 
-- `org.jsoup:jsoup` — HTML 解析器
-- `com.fleeksoft.ksoup:ksoup` — KMP 版 HTML 解析器（用于 XPath）
-- `jershell/rjpath` — KMP JSONPath 实现
-- `com.github.gedoor:rhino-android` — JavaScript 引擎
-- `com.squareup.okhttp3:okhttp` — HTTP 客户端
-- `com.github.bumptech.glide:glide` — 图片加载
+- `QuickJS-NG`（`:modules:quickjs`） — 跨平台 JavaScript 引擎
+- `com.fleeksoft.ksoup:ksoup` — KMP HTML 解析器（含 XPath 支持）
+- `jershell/rjpath`（`:modules:rjpath`） — KMP JSONPath 实现
+- `com.squareup.okhttp3:okhttp` & `io.ktor:ktor-*` — HTTP 客户端与服务端
+- `io.coil-kt.coil3:coil-compose` — 跨平台图片加载与漫画解码
+- `androidx.room3:room3-*` — KMP 本地数据库
+- `androidx.media3:media3-exoplayer` & `org.openani.mediamp:mediamp-mpv` — Android 与桌面端音视频播放
+- `com.mikepenz:multiplatform-markdown-renderer` — 跨平台 Markdown 渲染
+- `com.darkrockstudios:epub4kmp-core` & `org.apache.pdfbox:pdfbox` — EPUB 与 PDF 文档解析
 - `org.nanohttpd:nanohttpd` & `nanohttpd-websocket` — 内置 HTTP / WebSocket 服务
-- `cn.bingoogolapple:bga-qrcode-zxing` — 二维码扫描
-- `com.jaredrummler:colorpicker` — 颜色选择器
-- `io.noties.markwon:core` & `image-glide` — Markdown 渲染与图片加载
-- `com.hankcs:hanlp` — 中文分词
-- `com.positiondev.epublib:epublib-core` — EPUB 解析
+- `com.github.liuyueyi.quick-chinese-transfer` — 简繁转换
 
 </details>

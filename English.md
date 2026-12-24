@@ -55,10 +55,11 @@
 
 ## Personal Customizations
 
+- **AI Book Source Assistant**: Supports OpenAI-compatible APIs (presets for Gemini, OpenAI, DeepSeek, and custom endpoints with remote `/models` fetching), offering **5-stage URL-to-source generation**, **targeted edit mode**, and **deep debug-repair mode**—complete with live multi-page pagination & detail → TOC → content verification, SSE streaming with redacted diagnostics, per-run token usage, and an in-app floating background bubble.
 - **Yohaku Design Language**: Warm paper light surfaces and warm charcoal dark surfaces, restrained Fuji purple accent (`#8E75A8` / `#B69FD1`), serif display hierarchy, and subtle 1dp hairline borders.
 - **Built-in Reading Presets**: Ships with **Kami** as the default reading layout and **Yohaku 余白** as the secondary preset out of the box.
-- **Refined Home & Covers**: Aligned 16dp editorial grid, tabular serif rank numerals (`01`–`05`), and subtle hairline frames around book covers.
-- **Standalone Build & Quality-of-Life Fixes**: Independent package ID (`legado999.reader`), custom launcher icon, auto-disable & grouping for repeatedly failing search sources (with offline protection) plus login prompts, and locale switching fixes.
+- **Refined Home, Bookshelf & Covers**: Automatic bookshelf grouping by content type (novel / manga / video / audio, etc.), aligned 16dp editorial grid, tabular serif rank numerals (`01`–`05`), and subtle hairline frames around book covers.
+- **Standalone Build & Quality-of-Life Enhancements**: Independent package ID (`legado999.reader`), custom launcher icon, auto-disable & grouping for repeatedly failing search sources (with offline protection) plus login prompts, desktop/mobile User-Agent templates, Cloudflare verification session reuse, manga image loading & caching improvements, and locale switching fixes.
 
 ## Platforms
 
@@ -70,14 +71,17 @@ Built with Kotlin Multiplatform and Compose Multiplatform from a shared codebase
 | **Desktop (Windows / macOS / Linux)** | ✅ Available | Compose Multiplatform desktop app |
 | **iOS** | 🟡 Usable | `iosApp`; currently unsigned builds only, feature parity follows Android |
 
+> Note: An optional upstream HarmonyOS (OHOS) build option remains in the repository, but it is **not maintained** by Legado999 and no prebuilt packages are provided.
+
 ## Features
 
-- **Custom Book Sources**: Define your own rules for search and discovery, with built-in documentation in the app.
-- **Flexible Bookshelf**: Switch freely between list and grid views with custom groups and unread badges.
-- **Subscriptions & Purification**: Subscribe to RSS feeds and clean up ads or unwanted text with replacement rules.
-- **Local Reading**: Read local `TXT` and `EPUB` files via manual browsing or smart scanning.
-- **Highly Customizable Reader**: Fine-tune fonts, colors, backgrounds, line/paragraph spacing, weight, simplified/traditional conversion, and page-turning animations (cover, simulation, slide, scroll).
-- **Clean & Open Source**: Ad-free, continuously refined, and brings no bundled content.
+- **Custom Book Sources & AI Assistant**: Define your own rules for search, discovery, and login interactions, backed by built-in rule documentation and an AI source generator/repair assistant.
+- **Multi-Media & Extension Ecosystem**: Beyond novels, supports manga reading, audiobooks & music playback (with synced word-by-word lyrics and desktop lyric overlay), video & TVBox sources, and Tachiyomi / Mihon / Aniyomi extension compatibility.
+- **Flexible Bookshelf**: Switch freely between list and grid views with custom groups, content-type auto-grouping, and unread badges.
+- **Subscriptions & Purification**: Subscribe to RSS feeds, clean up ads or unwanted text with replacement rules, and export annotations or bookmark share cards.
+- **Local Reading & Multi-Format Import**: Read local `TXT`, `EPUB`, `PDF`, and local media/manga directory books via manual browsing or smart scanning.
+- **Highly Customizable Reader**: Fine-tune fonts, colors, backgrounds, line/paragraph spacing, weight, simplified/traditional conversion, continuous cross-chapter TTS read-aloud, and page-turning animations (cover, simulation, slide, scroll).
+- **Clean & Open Source**: Ad-free, continuously refined, and ships with no bundled content.
 
 ## Download & Getting Started
 
@@ -107,7 +111,7 @@ You can also [download the book source JSON](https://gogeta999.github.io/legado9
 | `replaceRule` / `textTocRule` / `dictRule` | Text replacement / local TXT TOC / dictionary rules |
 | `httpTTS` | Online TTS engines |
 | `theme` / `readConfig` | UI themes / reading layout presets |
-| [`addToBookshelf`](/app/src/main/java/io/legado/app/ui/association/AddToBookshelfDialog.kt) / `read` | Add to bookshelf / open directly |
+| `addToBookshelf` / `read` | Add to bookshelf / open directly |
 
 ## Resources & Disclaimer
 
@@ -122,17 +126,16 @@ You can also [download the book source JSON](https://gogeta999.github.io/legado9
 <details>
 <summary>Key third-party libraries</summary>
 
-- `org.jsoup:jsoup` — HTML parser
-- `com.fleeksoft.ksoup:ksoup` — KMP HTML parser (for XPath)
-- `jershell/rjpath` — KMP JSONPath implementation
-- `com.github.gedoor:rhino-android` — JavaScript engine
-- `com.squareup.okhttp3:okhttp` — HTTP client
-- `com.github.bumptech.glide:glide` — Image loading
+- `QuickJS-NG` (`:modules:quickjs`) — Cross-platform JavaScript engine
+- `com.fleeksoft.ksoup:ksoup` — KMP HTML parser (with XPath support)
+- `jershell/rjpath` (`:modules:rjpath`) — KMP JSONPath implementation
+- `com.squareup.okhttp3:okhttp` & `io.ktor:ktor-*` — HTTP client and server
+- `io.coil-kt.coil3:coil-compose` — Cross-platform image loading & manga decoding
+- `androidx.room3:room3-*` — KMP local database
+- `androidx.media3:media3-exoplayer` & `org.openani.mediamp:mediamp-mpv` — Audio & video playback on Android and Desktop
+- `com.mikepenz:multiplatform-markdown-renderer` — Cross-platform Markdown rendering
+- `com.darkrockstudios:epub4kmp-core` & `org.apache.pdfbox:pdfbox` — EPUB & PDF parsing
 - `org.nanohttpd:nanohttpd` & `nanohttpd-websocket` — Built-in HTTP / WebSocket server
-- `cn.bingoogolapple:bga-qrcode-zxing` — QR code scanning
-- `com.jaredrummler:colorpicker` — Color picker
-- `io.noties.markwon:core` & `image-glide` — Markdown rendering & image loading
-- `com.hankcs:hanlp` — Chinese segmentation
-- `com.positiondev.epublib:epublib-core` — EPUB parser
+- `com.github.liuyueyi.quick-chinese-transfer` — Simplified–Traditional Chinese conversion
 
 </details>
